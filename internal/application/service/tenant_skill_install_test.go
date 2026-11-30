@@ -3126,6 +3126,12 @@ var (
 
 type installAgentService struct {
 	fx *installFixture
+	// onCreate, when set, runs as the engine is built so a test can model an
+	// engine that rewrites the config it was handed (registerMCPTools does).
+	onCreate func(context.Context, *types.AgentConfig)
+	// engineOverride replaces the engine handed back, so a test can prove the
+	// ACL-verifier type assertion fails closed.
+	engineOverride interfaces.AgentEngine
 }
 
 type installCustomAgentService struct {
@@ -3194,7 +3200,7 @@ func (s *installCustomAgentService) GetKnowledgeSuggestedQuestions(
 }
 
 func (s *installAgentService) CreateAgentEngine(
-	_ context.Context,
+	ctx context.Context,
 	config *types.AgentConfig,
 	chatModel chat.Chat,
 	_ rerank.Reranker,
@@ -3202,8 +3208,14 @@ func (s *installAgentService) CreateAgentEngine(
 	_ string,
 	_ string,
 ) (interfaces.AgentEngine, error) {
+	if s.onCreate != nil {
+		s.onCreate(ctx, config)
+	}
 	s.fx.engineConfig = config
 	s.fx.engineModel = chatModel
+	if s.engineOverride != nil {
+		return s.engineOverride, nil
+	}
 	return &installAgentEngine{fx: s.fx}, nil
 }
 
