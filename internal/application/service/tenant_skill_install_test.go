@@ -3322,8 +3322,28 @@ func (s *installSessionService) GetSessionByID(
 	if s.created == nil || tenantID != s.created.TenantID || id != s.created.ID {
 		return nil, nil
 	}
+	// Serve the row the way the real sessionService does: a text field whose
+	// source lineage is not complete is blanked by authorizeSessionText. The
+	// fake must do the same, or a producer that forgets the lineage receipt
+	// passes here and fails in production.
 	row := *s.created
+	authorizeSessionTextLikeRead(&row)
 	return &row, nil
+}
+
+// authorizeSessionTextLikeRead mirrors the text rule in
+// sessionService.authorizeSessionText: incomplete lineage blanks the field.
+// Complete empty sets are server-owned literal text and stay visible.
+func authorizeSessionTextLikeRead(row *types.Session) {
+	if row == nil {
+		return
+	}
+	if row.TitleSourceLineage.RequireComplete() != nil {
+		row.Title = ""
+	}
+	if row.DescriptionSourceLineage.RequireComplete() != nil {
+		row.Description = ""
+	}
 }
 
 func (s *installSessionService) SetSessionOwnerID(context.Context, uint64, string, string) error {

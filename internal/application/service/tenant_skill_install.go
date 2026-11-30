@@ -1056,6 +1056,13 @@ func (s *TenantSkillService) openInstallerRun(
 	if err != nil {
 		return nil, fmt.Errorf("create installer engine: %w", err)
 	}
+	// Engine construction is allowed to fold MCPSelectionMode (registerMCPTools
+	// does, and the frozen snapshot ignores the mode), but it must never give
+	// the run reach the install grant did not include. Re-check the live config
+	// after construction so a future constructor step cannot widen it silently.
+	if err := validateInstallerEngineReach(agentConfig); err != nil {
+		return nil, fmt.Errorf("installer engine config gained reach: %w", err)
+	}
 	// This engine bypasses sessionService.AgentQA, and with it the ordinary
 	// ACL verifier that path installs. Bind the same WeKnora-only boundary
 	// here: every turn must re-prove the server-created maintenance session,
@@ -1691,6 +1698,30 @@ func freezeInstallerRunConfig(config *types.AgentConfig) *types.AgentConfig {
 	snapshot.PinnedSkillNames = append([]string(nil), config.PinnedSkillNames...)
 	snapshot.WritableKBIDs = append([]string(nil), config.WritableKBIDs...)
 	return &snapshot
+}
+
+// validateInstallerEngineReach re-checks the live config after engine
+// construction. It deliberately ignores MCPSelectionMode: CreateAgentEngine
+// legitimately folds "none" to "selected" whenever MCP wiring exists. What it
+// does not allow is actual reach — MCP services, web search or knowledge — or
+// the loss of the install-mode grant that scopes the shell to one directory.
+func validateInstallerEngineReach(config *types.AgentConfig) error {
+	if config == nil {
+		return errors.New("installer agent config is missing")
+	}
+	if !config.SkillInstallMode() {
+		return errors.New("installer engine lost install mode")
+	}
+	if config.WebSearchEnabled {
+		return errors.New("installer engine enabled web search")
+	}
+	if len(config.MCPServices) != 0 {
+		return errors.New("installer engine gained MCP services")
+	}
+	if len(config.KnowledgeBases) != 0 {
+		return errors.New("installer engine gained knowledge bases")
+	}
+	return nil
 }
 
 // validateInstallerRunConfig proves the config built by installerAgentConfig

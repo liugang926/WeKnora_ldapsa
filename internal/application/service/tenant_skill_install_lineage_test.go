@@ -80,6 +80,18 @@ func TestInstallerSourceLineageRejectsAHostSessionCarryingAPin(t *testing.T) {
 	require.True(t, errors.Is(err, errInstallerSourceLineageDenied), err)
 }
 
+// A host row written without the lineage receipt is the pre-fix producer
+// shape: the real read path blanks the marker and the verifier must deny it.
+func TestInstallerSourceLineageRejectsAHostSessionWithoutLineage(t *testing.T) {
+	fx, _, verify := newHostInstallerLineageRun(t, "owner-a")
+
+	fx.sessionSvc.created.TitleSourceLineage = nil
+	fx.sessionSvc.created.DescriptionSourceLineage = nil
+
+	err := verify(ctxWithTenant(7))
+	require.True(t, errors.Is(err, errInstallerSourceLineageDenied), err)
+}
+
 func TestInstallerSourceLineageAcceptsTheServerInstallSession(t *testing.T) {
 	_, sess, verify := newInstallerLineageRun(t, "owner-a")
 
@@ -266,6 +278,28 @@ func TestInstallerRunConfigMustStayInstallScoped(t *testing.T) {
 	require.Error(t, validateInstallerRunConfig(build(), "cfg-1", installSkillDir+"/other"))
 }
 
+func TestStartHostMaintenanceSessionWritesCompleteEmptyLineage(t *testing.T) {
+	fx := newInstallFixture(t)
+	ctx := context.WithValue(ctxWithTenant(7), types.UserIDContextKey, "owner-a")
+	sess, err := fx.svc.startHostMaintenanceSession(ctx, 7, "install")
+	require.NoError(t, err)
+
+	require.NoError(t, sess.TitleSourceLineage.RequireComplete())
+	require.NoError(t, sess.DescriptionSourceLineage.RequireComplete())
+	require.Empty(t, sess.TitleSourceLineage.Sources)
+	require.Empty(t, sess.DescriptionSourceLineage.Sources)
+	require.Empty(t, sess.SandboxConfigID, "the host session must not carry a sandbox pin")
+
+	// Same console read rule as the remote maintenance session: a complete
+	// empty set keeps the server-owned literal visible.
+	visible, err := (&sessionService{}).authorizeSessionText(context.Background(), sess)
+	require.NoError(t, err)
+	require.Equal(t, "Skill install", visible.Title)
+	require.Equal(t, types.SkillMaintenanceSessionMarker+"install", visible.Description)
+	require.True(t, visible.TitleAuthorized)
+	require.True(t, visible.DescriptionAuthorized)
+}
+
 func TestStartMaintenanceSessionWritesCompleteEmptyLineage(t *testing.T) {
 	_, sess, _ := newInstallerLineageRun(t, "owner-a")
 
@@ -283,4 +317,82 @@ func TestStartMaintenanceSessionWritesCompleteEmptyLineage(t *testing.T) {
 	require.Equal(t, types.SkillMaintenanceSessionMarker+"install", visible.Description)
 	require.True(t, visible.TitleAuthorized)
 	require.True(t, visible.DescriptionAuthorized)
+}
+
+// freezeInstallerRunConfig must snapshot every field the install-scope check
+// reads. A later write on the live config (by the engine or anyone else) may
+// not widen or narrow the scope that was authorized.
+func TestFreezeInstallerRunConfigCoversEveryValidatedField(t *testing.T) {
+	const dir = "/opt/weknora/tenant/skills/demo"
+	live := installerAgentConfig(
+		&types.CustomAgent{ID: types.BuiltinSkillInstallerID}, "cfg-1", dir)
+	frozen := freezeInstallerRunConfig(live)
+	require.NotNil(t, frozen)
+	require.NoError(t, validateInstallerRunConfig(frozen, "cfg-1", dir))
+
+	live.SandboxConfigID = "cfg-2"
+	live.WebSearchEnabled = true
+	live.WebSearchMaxResults = 9
+	live.MCPSelectionMode = "selected"
+	live.MCPServices = []string{"mcp-1"}
+	live.KnowledgeBases = []string{"kb-1"}
+	live.KnowledgeIDs = []string{"doc-1"}
+	live.EnableSkillInstallMode(types.BuiltinSkillInstallerID, dir+"/other")
+
+	require.NoError(t, validateInstallerRunConfig(frozen, "cfg-1", dir),
+		"the snapshot must keep the granted scope for every validated field")
+	require.Error(t, validateInstallerRunConfig(live, "cfg-1", dir),
+		"the live config really widened; otherwise this test proves nothing")
+}
+
+// validateInstallerEngineReach is the post-construction depth check: the engine
+// may fold MCPSelectionMode, but it may not hand the run actual reach or take
+// away the install-mode grant.
+func TestInstallerEngineReachStaysWithinTheGrant(t *testing.T) {
+	build := func() *types.AgentConfig {
+		return installerAgentConfig(
+			&types.CustomAgent{ID: types.BuiltinSkillInstallerID}, "cfg-1", installSkillDir)
+	}
+	require.NoError(t, validateInstallerEngineReach(build()))
+
+	// registerMCPTools rewrites exactly this much: mode folds to "selected" and
+	// the service list stays empty. That is legitimate.
+	folded := build()
+	folded.MCPSelectionMode = "selected"
+	folded.MCPServices = nil
+	require.NoError(t, validateInstallerEngineReach(folded))
+
+	cases := map[string]func(*types.AgentConfig){
+		"web search":      func(c *types.AgentConfig) { c.WebSearchEnabled = true },
+		"mcp services":    func(c *types.AgentConfig) { c.MCPServices = []string{"mcp-1"} },
+		"knowledge bases": func(c *types.AgentConfig) { c.KnowledgeBases = []string{"kb-1"} },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := build()
+			mutate(cfg)
+			require.Error(t, validateInstallerEngineReach(cfg))
+		})
+	}
+
+	require.Error(t, validateInstallerEngineReach(nil))
+	require.Error(t, validateInstallerEngineReach(
+		installerAgentConfig(&types.CustomAgent{ID: "another-agent"}, "cfg-1", installSkillDir)),
+		"a config without the install-mode grant is not an installer")
+}
+
+// openInstallerRun must fail when engine construction adds reach to the live
+// config, even though the pre-construction snapshot was clean.
+func TestInstallerOpenRunRejectsAnEngineThatAddsReach(t *testing.T) {
+	fx := newInstallFixture(t)
+	ctx := ctxWithTenant(7)
+	sess, _, err := fx.svc.startMaintenanceSession(ctx, 7, "cfg-1", "install")
+	require.NoError(t, err)
+	fx.agentSvc.onCreate = func(_ context.Context, cfg *types.AgentConfig) {
+		cfg.MCPServices = append(cfg.MCPServices, "mcp-smuggled")
+	}
+
+	_, err = fx.svc.openInstallerRun(ctx, 7, "cfg-1", sess, installSkillDir,
+		&installTranscript{assistantMessageID: "msg-1"})
+	require.ErrorContains(t, err, "gained reach")
 }
