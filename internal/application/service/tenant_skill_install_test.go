@@ -1982,6 +1982,7 @@ type installFixture struct {
 	skillRepo  *installSkillRepo
 	sandboxMgr *installSandboxManager
 	agentSvc   *installAgentService
+	sessionSvc *installSessionService
 	modelSvc   *installModelService
 	// events are the coarse milestones the ordering tests read; commands is
 	// the full, ordered shell transcript so a new command can never hide
@@ -2122,6 +2123,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 
 	fx.sandboxMgr = &installSandboxManager{fx: fx}
 	fx.agentSvc = &installAgentService{fx: fx}
+	fx.sessionSvc = &installSessionService{fx: fx}
 	fx.modelSvc = &installModelService{}
 	fx.svc = NewTenantSkillService(
 		fx.skillRepo,
@@ -2131,7 +2133,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 		nil,
 		fx.agentSvc,
 		&installCustomAgentService{fx: fx},
-		&installSessionService{fx: fx},
+		fx.sessionSvc,
 		fx.modelSvc,
 		nil,
 		&transcriptStreams{},
@@ -3208,8 +3210,9 @@ func (s *installAgentService) CreateAgentEngine(
 func (s *installAgentService) ValidateConfig(*types.AgentConfig) error { return nil }
 
 type installAgentEngine struct {
-	sink types.SteerSink
-	fx   *installFixture
+	sink        types.SteerSink
+	aclVerifier func(context.Context) error
+	fx          *installFixture
 }
 
 func (e *installAgentEngine) Execute(
@@ -3255,8 +3258,13 @@ func (e *installAgentEngine) Execute(
 	}
 	return &types.AgentState{IsComplete: true}, nil
 }
-func (e *installAgentEngine) SetMemoryPrompt(string)                               {}
-func (e *installAgentEngine) SetSteerSink(sink types.SteerSink)                    { e.sink = sink }
+func (e *installAgentEngine) SetMemoryPrompt(string)            {}
+func (e *installAgentEngine) SetSteerSink(sink types.SteerSink) { e.sink = sink }
+func (e *installAgentEngine) SetWeKnoraACLSourceLineageVerifier(
+	check func(context.Context) error,
+) {
+	e.aclVerifier = check
+}
 func (e *installAgentEngine) SetContextCheckpointSink(types.ContextCheckpointSink) {}
 
 func (e *installAgentEngine) EnableSuspension(json.RawMessage) {}
@@ -3271,6 +3279,10 @@ func (e *installAgentEngine) Resume(context.Context, string, string, []chat.Mess
 
 type installSessionService struct {
 	fx *installFixture
+	// created is the row CreateSession returned. GetSessionByID serves a copy
+	// of it, so an installer verifier sees the same row the service wrote
+	// without letting a lookup mutate the fixture.
+	created *types.Session
 }
 
 func (s *installSessionService) CreateSession(_ context.Context, session *types.Session) (*types.Session, error) {
@@ -3280,6 +3292,7 @@ func (s *installSessionService) CreateSession(_ context.Context, session *types.
 	if session.ID == "" {
 		session.ID = "sess-1"
 	}
+	s.created = session
 	return session, nil
 }
 
@@ -3291,8 +3304,14 @@ func (s *installSessionService) GetOwnedSession(context.Context, string) (*types
 	return nil, nil
 }
 
-func (s *installSessionService) GetSessionByID(context.Context, uint64, string) (*types.Session, error) {
-	return nil, nil
+func (s *installSessionService) GetSessionByID(
+	_ context.Context, tenantID uint64, id string,
+) (*types.Session, error) {
+	if s.created == nil || tenantID != s.created.TenantID || id != s.created.ID {
+		return nil, nil
+	}
+	row := *s.created
+	return &row, nil
 }
 
 func (s *installSessionService) SetSessionOwnerID(context.Context, uint64, string, string) error {

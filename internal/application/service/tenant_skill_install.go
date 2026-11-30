@@ -1035,6 +1035,9 @@ func (s *TenantSkillService) openInstallerRun(
 	}
 	agentConfig := installerAgentConfig(
 		installerAgentDefaults(ctx, tenantID), configID, skillDir)
+	if err := validateInstallerRunConfig(agentConfig, configID, skillDir); err != nil {
+		return nil, fmt.Errorf("installer agent config is not install-scoped: %w", err)
+	}
 
 	chatModel, err := s.resolveInstallerModel(ctx, tenantID, record)
 	if err != nil {
@@ -1046,6 +1049,21 @@ func (s *TenantSkillService) openInstallerRun(
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create installer engine: %w", err)
+	}
+	// This engine bypasses sessionService.AgentQA, and with it the ordinary
+	// ACL verifier that path installs. Bind the same WeKnora-only boundary
+	// here: every turn must re-prove the server-created maintenance session,
+	// its tenant/sandbox scope and its owner before any output is published.
+	aclEngine, ok := engine.(interface {
+		SetWeKnoraACLSourceLineageVerifier(func(context.Context) error)
+	})
+	if !ok {
+		return nil, errors.New("installer agent engine does not support WeKnora ACL authorization")
+	}
+	verify := s.installerSourceLineageVerifier(tenantID, configID, sess, skillDir, agentConfig)
+	aclEngine.SetWeKnoraACLSourceLineageVerifier(verify)
+	if err := verify(ctx); err != nil {
+		return nil, err
 	}
 	run := &installerRun{engine: engine, transcript: transcript, sessionID: sess.ID}
 	if s.streams != nil && s.messages != nil {
@@ -1636,6 +1654,105 @@ func (s *TenantSkillService) beatInstallHeartbeat(
 	}
 }
 
+// errInstallerSourceLineageDenied is the single rejection for every installer
+// lineage mismatch. It names neither the session nor the check that failed, so
+// an engine failure cannot be used to probe another tenant's install.
+var errInstallerSourceLineageDenied = errors.New(
+	"installer source lineage is unavailable or unauthorized")
+
+// validateInstallerRunConfig proves the config built by installerAgentConfig
+// still confines the run to the install path. A config that gained web search,
+// MCP, knowledge or a different sandbox scope must fail closed rather than run
+// with reach the operator never granted.
+func validateInstallerRunConfig(config *types.AgentConfig, configID, skillDir string) error {
+	if config == nil {
+		return errors.New("installer agent config is missing")
+	}
+	if strings.TrimSpace(skillDir) == "" || !config.SkillInstallMode() ||
+		config.SkillInstallDir() != skillDir {
+		return errors.New("installer agent config is not scoped to this skill directory")
+	}
+	if config.SandboxConfigID != configID {
+		return errors.New("installer agent config targets another sandbox config")
+	}
+	if config.WebSearchEnabled || config.WebSearchMaxResults != 0 {
+		return errors.New("installer agent config enables web search")
+	}
+	if config.MCPSelectionMode != "none" || len(config.MCPServices) != 0 {
+		return errors.New("installer agent config enables MCP services")
+	}
+	if len(config.KnowledgeBases) != 0 || len(config.KnowledgeIDs) != 0 {
+		return errors.New("installer agent config attaches knowledge")
+	}
+	return nil
+}
+
+// installerSourceLineageVerifier returns the ACL check the installer engine
+// runs before it publishes anything. The installer is a server-only
+// maintenance run, so this check does not trust the model or the stored agent
+// record: the session row must still be the exact server-created install
+// session for this tenant, sandbox config and owner, and the engine config
+// must still be the install-scoped one.
+func (s *TenantSkillService) installerSourceLineageVerifier(
+	tenantID uint64,
+	configID string,
+	sess *types.Session,
+	skillDir string,
+	config *types.AgentConfig,
+) func(context.Context) error {
+	expectedOwner := ""
+	sessionID := ""
+	if sess != nil {
+		expectedOwner = sess.UserID
+		sessionID = sess.ID
+	}
+	return func(ctx context.Context) error {
+		if ctx == nil {
+			return errInstallerSourceLineageDenied
+		}
+		// A dead context is an infrastructure timeout, not an authorization
+		// verdict; propagate it so the engine reports the real cause.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if tenant, ok := types.TenantIDFromContext(ctx); ok && tenant != 0 && tenant != tenantID {
+			return errInstallerSourceLineageDenied
+		}
+		if sessionID == "" {
+			return errInstallerSourceLineageDenied
+		}
+		if err := validateInstallerRunConfig(config, configID, skillDir); err != nil {
+			return errInstallerSourceLineageDenied
+		}
+		if s.sessions == nil {
+			return errInstallerSourceLineageDenied
+		}
+		row, err := s.sessions.GetSessionByID(ctx, tenantID, sessionID)
+		if err != nil || row == nil {
+			return errInstallerSourceLineageDenied
+		}
+		if row.ID != sessionID || row.TenantID != tenantID {
+			return errInstallerSourceLineageDenied
+		}
+		if row.SandboxConfigID != configID {
+			return errInstallerSourceLineageDenied
+		}
+		// Only startMaintenanceSession writes this exact marker; the client
+		// session API strips it (SanitizeClientSessionDescription), so a row
+		// carrying it was created by this server-side install path.
+		if row.Description != types.SkillMaintenanceSessionMarker+"install" {
+			return errInstallerSourceLineageDenied
+		}
+		if row.UserID != expectedOwner {
+			return errInstallerSourceLineageDenied
+		}
+		if owner := types.SessionOwnerIDFromContext(ctx); owner != "" && owner != expectedOwner {
+			return errInstallerSourceLineageDenied
+		}
+		return nil
+	}
+}
+
 // startMaintenanceSession opens the session one image operation runs in. The
 // operation name is carried into the session because the transcript is kept
 // deliberately, for troubleshooting: filing a removal's under "Skill install"
@@ -1664,12 +1781,26 @@ func (s *TenantSkillService) startMaintenanceSession(
 	if mgr.GetType() == sandbox.SandboxTypeDisabled {
 		return nil, nil, errors.New("sandbox execution is disabled for this workspace")
 	}
+	// Title and description are server-generated literals, so the producer can
+	// assert a complete empty set instead of leaving them unknown. Without this
+	// the console's session read path blanks both fields, including the
+	// maintenance marker the installer verifier depends on.
+	titleLineage, err := types.NewCompleteSourceLineage()
+	if err != nil {
+		return nil, nil, fmt.Errorf("build %s session title lineage: %w", operation, err)
+	}
+	descriptionLineage, err := types.NewCompleteSourceLineage()
+	if err != nil {
+		return nil, nil, fmt.Errorf("build %s session description lineage: %w", operation, err)
+	}
 	sess, err := s.sessions.CreateSession(ctx, &types.Session{
-		TenantID:        tenantID,
-		UserID:          sessionUserIDFromContext(ctx),
-		Title:           "Skill " + operation,
-		Description:     types.SkillMaintenanceSessionMarker + operation,
-		SandboxConfigID: configID,
+		TenantID:                 tenantID,
+		UserID:                   sessionUserIDFromContext(ctx),
+		Title:                    "Skill " + operation,
+		TitleSourceLineage:       titleLineage,
+		Description:              types.SkillMaintenanceSessionMarker + operation,
+		DescriptionSourceLineage: descriptionLineage,
+		SandboxConfigID:          configID,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("create %s session: %w", operation, err)
