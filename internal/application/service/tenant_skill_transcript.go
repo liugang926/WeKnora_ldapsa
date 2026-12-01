@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -118,10 +119,15 @@ func newInstallTranscript(
 	}
 }
 
+// errInstallTranscriptNoTenant means the run context lost the tenant that the
+// message service requires on every producer write. The transcript is
+// best-effort, so the caller logs this and skips the row instead of panicking.
+var errInstallTranscriptNoTenant = errors.New("install transcript producer tenant is missing from the run context")
+
 // producerIdentity returns the exact producer arguments both transcript rows
 // carry. The request ID is stable for the whole transcript: an update is
 // admitted only under the same value its create was sealed with.
-func (tr *installTranscript) producerIdentity(ctx context.Context) (string, string, uint64) {
+func (tr *installTranscript) producerIdentity(ctx context.Context) (string, string, uint64, error) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	if tr.requestID == "" {
@@ -135,9 +141,16 @@ func (tr *installTranscript) producerIdentity(ctx context.Context) (string, stri
 		tr.agentID = types.BuiltinSkillInstallerID
 	}
 	if tr.agentTenantID == 0 {
-		tr.agentTenantID, _ = types.TenantIDFromContext(ctx)
+		tenant, ok := types.TenantIDFromContext(ctx)
+		if !ok || tenant == 0 {
+			// The message service calls MustTenantIDFromContext, so a zero
+			// producer tenant would panic instead of sealing an authorized row.
+			// Fail the identity, not the install.
+			return tr.requestID, tr.agentID, 0, errInstallTranscriptNoTenant
+		}
+		tr.agentTenantID = tenant
 	}
-	return tr.requestID, tr.agentID, tr.agentTenantID
+	return tr.requestID, tr.agentID, tr.agentTenantID, nil
 }
 
 // Create writes the two rows the conversation needs before the engine starts.
@@ -150,35 +163,44 @@ func (tr *installTranscript) Create(ctx context.Context, prompt string) error {
 		return nil
 	}
 	now := time.Now()
-	requestID, agentID, agentTenantID := tr.producerIdentity(ctx)
-	if _, err := tr.messages.CreateMessage(ctx, &types.Message{
-		ID:          uuid.NewString(),
-		SessionID:   tr.sessionID,
-		RequestID:   requestID,
-		Role:        "user",
-		Content:     prompt,
-		IsCompleted: true,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	}); err != nil {
-		return fmt.Errorf("create installer prompt message (request %s): %w", requestID, err)
+	requestID, agentID, agentTenantID, identityErr := tr.producerIdentity(ctx)
+	if identityErr != nil {
+		// Best-effort: a missing tenant would make the message service panic
+		// (MustTenantIDFromContext). Skip both rows and keep logging the prompt
+		// event below so the console can still follow the run.
+		logger.Warnf(ctx,
+			"[skill] skip install transcript create for session %s (request %s): %v",
+			tr.sessionID, requestID, identityErr)
+	} else {
+		if _, err := tr.messages.CreateMessage(ctx, &types.Message{
+			ID:          uuid.NewString(),
+			SessionID:   tr.sessionID,
+			RequestID:   requestID,
+			Role:        "user",
+			Content:     prompt,
+			IsCompleted: true,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}); err != nil {
+			return fmt.Errorf("create installer prompt message (request %s): %w", requestID, err)
+		}
+		assistant := &types.Message{
+			ID:            tr.assistantMessageID,
+			SessionID:     tr.sessionID,
+			RequestID:     requestID,
+			Role:          "assistant",
+			AgentID:       agentID,
+			AgentTenantID: agentTenantID,
+			CreatedAt:     now.Add(time.Millisecond),
+			UpdatedAt:     now.Add(time.Millisecond),
+		}
+		if _, err := tr.messages.CreateMessage(ctx, assistant); err != nil {
+			return fmt.Errorf("create installer answer message (request %s): %w", requestID, err)
+		}
+		tr.mu.Lock()
+		tr.message = assistant
+		tr.mu.Unlock()
 	}
-	assistant := &types.Message{
-		ID:            tr.assistantMessageID,
-		SessionID:     tr.sessionID,
-		RequestID:     requestID,
-		Role:          "assistant",
-		AgentID:       agentID,
-		AgentTenantID: agentTenantID,
-		CreatedAt:     now.Add(time.Millisecond),
-		UpdatedAt:     now.Add(time.Millisecond),
-	}
-	if _, err := tr.messages.CreateMessage(ctx, assistant); err != nil {
-		return fmt.Errorf("create installer answer message (request %s): %w", requestID, err)
-	}
-	tr.mu.Lock()
-	tr.message = assistant
-	tr.mu.Unlock()
 
 	// The prompt goes into the event log too, ahead of everything the agent
 	// does, so one replay of the log is the whole conversation. Without it a
@@ -542,12 +564,21 @@ func (tr *installTranscript) save(ctx context.Context) {
 	if tr.messages == nil {
 		return
 	}
+	requestID, agentID, agentTenantID, identityErr := tr.producerIdentity(ctx)
+	if identityErr != nil {
+		logger.Warnf(ctx,
+			"[skill] skip install transcript persist for session %s (request %s): %v",
+			tr.sessionID, requestID, identityErr)
+		return
+	}
 	tr.mu.Lock()
 	msg := tr.ensureMessageLocked()
+	msg.RequestID = requestID
+	msg.AgentID = agentID
+	msg.AgentTenantID = agentTenantID
 	msg.Content = tr.composeAnswerLocked()
 	msg.IsCompleted = true
 	msg.UpdatedAt = time.Now()
-	requestID := tr.requestID
 	tr.mu.Unlock()
 
 	if err := tr.messages.UpdateMessage(ctx, msg); err != nil {

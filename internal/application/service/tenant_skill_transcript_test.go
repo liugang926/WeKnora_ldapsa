@@ -171,7 +171,7 @@ func TestInstallTranscriptReportsAFailedCommandAsAToolResult(t *testing.T) {
 
 func TestInstallTranscriptPersistsTheAnswerAndStepsOnComplete(t *testing.T) {
 	tr, bus, streams, messages := newTranscriptForTest(t)
-	ctx := context.Background()
+	ctx := ctxWithTenant(7)
 
 	require.NoError(t, bus.Emit(ctx, event.Event{
 		ID: "a-1", Type: event.EventAgentFinalAnswer,
@@ -205,7 +205,7 @@ func TestInstallTranscriptPersistsTheAnswerAndStepsOnComplete(t *testing.T) {
 // renders as the install's result.
 func TestInstallTranscriptRetractsPreamblesSupersededByAToolCall(t *testing.T) {
 	tr, bus, _, messages := newTranscriptForTest(t)
-	ctx := context.Background()
+	ctx := ctxWithTenant(7)
 
 	emitAnswer := func(id, content string, done bool) {
 		require.NoError(t, bus.Emit(ctx, event.Event{
@@ -251,7 +251,7 @@ func TestInstallTranscriptRetractsPreamblesSupersededByAToolCall(t *testing.T) {
 func TestInstallTranscriptRecordsAFailedRun(t *testing.T) {
 	tr, _, streams, messages := newTranscriptForTest(t)
 
-	tr.Finish(context.Background(), errors.New("installer agent failed: boom"))
+	tr.Finish(ctxWithTenant(7), errors.New("installer agent failed: boom"))
 
 	require.Equal(t, []types.ResponseType{
 		types.ResponseTypeError,
@@ -275,7 +275,7 @@ func TestInstallTranscriptSwallowsItsOwnFailures(t *testing.T) {
 		ID: "t-1", Type: event.EventAgentThought,
 		Data: event.AgentThoughtData{Content: "hi", Done: true},
 	}))
-	require.NotPanics(t, func() { tr.Finish(context.Background(), nil) })
+	require.NotPanics(t, func() { tr.Finish(ctxWithTenant(7), nil) })
 }
 
 func TestInstallTranscriptCreateSeedsTheAssistantRow(t *testing.T) {
@@ -285,7 +285,7 @@ func TestInstallTranscriptCreateSeedsTheAssistantRow(t *testing.T) {
 		context.Background(), event.NewEventBus(), streams, messages, "sess-1", "msg-1", nil,
 	)
 
-	require.NoError(t, tr.Create(context.Background(), "install pdf-tools"))
+	require.NoError(t, tr.Create(ctxWithTenant(7), "install pdf-tools"))
 	require.Len(t, messages.created, 2)
 	require.Equal(t, "user", messages.created[0].Role)
 	require.Equal(t, "install pdf-tools", messages.created[0].Content)
@@ -316,7 +316,7 @@ func TestInstallTranscriptCreateOpensTheLogWithThePrompt(t *testing.T) {
 // that saw it would stop following before the repair round began.
 func TestInstallTranscriptStaysOpenAcrossInstallerRounds(t *testing.T) {
 	tr, bus, streams, messages := newTranscriptForTest(t)
-	ctx := context.Background()
+	ctx := ctxWithTenant(7)
 
 	finishRound := func(steps int, ms int64) {
 		require.NoError(t, bus.Emit(ctx, event.Event{
@@ -352,8 +352,8 @@ func TestInstallTranscriptStaysOpenAcrossInstallerRounds(t *testing.T) {
 func TestInstallTranscriptFinishIsIdempotent(t *testing.T) {
 	tr, _, streams, messages := newTranscriptForTest(t)
 
-	tr.Finish(context.Background(), errors.New("python verification failed: boom"))
-	tr.Finish(context.Background(), errors.New("python verification failed: boom"))
+	tr.Finish(ctxWithTenant(7), errors.New("python verification failed: boom"))
+	tr.Finish(ctxWithTenant(7), errors.New("python verification failed: boom"))
 
 	require.Equal(t, []types.ResponseType{
 		types.ResponseTypeError,

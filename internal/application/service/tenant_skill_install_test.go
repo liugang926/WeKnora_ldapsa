@@ -3295,6 +3295,10 @@ type installSessionService struct {
 	// of it, so an installer verifier sees the same row the service wrote
 	// without letting a lookup mutate the fixture.
 	created *types.Session
+	// getByIDCalls counts verifier session reads. The installer lineage verifier
+	// resolves the maintenance row through this method, so tests use it as a
+	// proxy for "the engine ran a lineage check".
+	getByIDCalls int
 }
 
 func (s *installSessionService) CreateSession(_ context.Context, session *types.Session) (*types.Session, error) {
@@ -3319,6 +3323,7 @@ func (s *installSessionService) GetOwnedSession(context.Context, string) (*types
 func (s *installSessionService) GetSessionByID(
 	_ context.Context, tenantID uint64, id string,
 ) (*types.Session, error) {
+	s.getByIDCalls++
 	if s.created == nil || tenantID != s.created.TenantID || id != s.created.ID {
 		return nil, nil
 	}
