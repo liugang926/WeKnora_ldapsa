@@ -195,11 +195,26 @@ func (s *TenantSkillService) startHostMaintenanceSession(
 	if s.sessions == nil {
 		return nil, errors.New("session service is not configured")
 	}
+	// Title and description are server-generated literals, so the producer can
+	// assert a complete empty set instead of leaving them unknown. Without this
+	// the console's session read path (authorizeSessionText) blanks both
+	// fields, including the maintenance marker the installer verifier reads
+	// back through GetSessionByID.
+	titleLineage, err := types.NewCompleteSourceLineage()
+	if err != nil {
+		return nil, fmt.Errorf("build %s session title lineage: %w", operation, err)
+	}
+	descriptionLineage, err := types.NewCompleteSourceLineage()
+	if err != nil {
+		return nil, fmt.Errorf("build %s session description lineage: %w", operation, err)
+	}
 	sess, err := s.sessions.CreateSession(ctx, &types.Session{
-		TenantID:    tenantID,
-		UserID:      sessionUserIDFromContext(ctx),
-		Title:       "Skill " + operation,
-		Description: types.SkillMaintenanceSessionMarker + operation,
+		TenantID:                 tenantID,
+		UserID:                   sessionUserIDFromContext(ctx),
+		Title:                    "Skill " + operation,
+		TitleSourceLineage:       titleLineage,
+		Description:              types.SkillMaintenanceSessionMarker + operation,
+		DescriptionSourceLineage: descriptionLineage,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create %s session: %w", operation, err)

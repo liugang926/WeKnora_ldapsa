@@ -1982,6 +1982,7 @@ type installFixture struct {
 	skillRepo  *installSkillRepo
 	sandboxMgr *installSandboxManager
 	agentSvc   *installAgentService
+	sessionSvc *installSessionService
 	modelSvc   *installModelService
 	// events are the coarse milestones the ordering tests read; commands is
 	// the full, ordered shell transcript so a new command can never hide
@@ -2122,6 +2123,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 
 	fx.sandboxMgr = &installSandboxManager{fx: fx}
 	fx.agentSvc = &installAgentService{fx: fx}
+	fx.sessionSvc = &installSessionService{fx: fx}
 	fx.modelSvc = &installModelService{}
 	fx.svc = NewTenantSkillService(
 		fx.skillRepo,
@@ -2131,7 +2133,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 		nil,
 		fx.agentSvc,
 		&installCustomAgentService{fx: fx},
-		&installSessionService{fx: fx},
+		fx.sessionSvc,
 		fx.modelSvc,
 		nil,
 		&transcriptStreams{},
@@ -3124,6 +3126,12 @@ var (
 
 type installAgentService struct {
 	fx *installFixture
+	// onCreate, when set, runs as the engine is built so a test can model an
+	// engine that rewrites the config it was handed (registerMCPTools does).
+	onCreate func(context.Context, *types.AgentConfig)
+	// engineOverride replaces the engine handed back, so a test can prove the
+	// ACL-verifier type assertion fails closed.
+	engineOverride interfaces.AgentEngine
 }
 
 type installCustomAgentService struct {
@@ -3192,7 +3200,7 @@ func (s *installCustomAgentService) GetKnowledgeSuggestedQuestions(
 }
 
 func (s *installAgentService) CreateAgentEngine(
-	_ context.Context,
+	ctx context.Context,
 	config *types.AgentConfig,
 	chatModel chat.Chat,
 	_ rerank.Reranker,
@@ -3200,16 +3208,23 @@ func (s *installAgentService) CreateAgentEngine(
 	_ string,
 	_ string,
 ) (interfaces.AgentEngine, error) {
+	if s.onCreate != nil {
+		s.onCreate(ctx, config)
+	}
 	s.fx.engineConfig = config
 	s.fx.engineModel = chatModel
+	if s.engineOverride != nil {
+		return s.engineOverride, nil
+	}
 	return &installAgentEngine{fx: s.fx}, nil
 }
 
 func (s *installAgentService) ValidateConfig(*types.AgentConfig) error { return nil }
 
 type installAgentEngine struct {
-	sink types.SteerSink
-	fx   *installFixture
+	sink        types.SteerSink
+	aclVerifier func(context.Context) error
+	fx          *installFixture
 }
 
 func (e *installAgentEngine) Execute(
@@ -3255,8 +3270,13 @@ func (e *installAgentEngine) Execute(
 	}
 	return &types.AgentState{IsComplete: true}, nil
 }
-func (e *installAgentEngine) SetMemoryPrompt(string)                               {}
-func (e *installAgentEngine) SetSteerSink(sink types.SteerSink)                    { e.sink = sink }
+func (e *installAgentEngine) SetMemoryPrompt(string)            {}
+func (e *installAgentEngine) SetSteerSink(sink types.SteerSink) { e.sink = sink }
+func (e *installAgentEngine) SetWeKnoraACLSourceLineageVerifier(
+	check func(context.Context) error,
+) {
+	e.aclVerifier = check
+}
 func (e *installAgentEngine) SetContextCheckpointSink(types.ContextCheckpointSink) {}
 
 func (e *installAgentEngine) EnableSuspension(json.RawMessage) {}
@@ -3271,6 +3291,10 @@ func (e *installAgentEngine) Resume(context.Context, string, string, []chat.Mess
 
 type installSessionService struct {
 	fx *installFixture
+	// created is the row CreateSession returned. GetSessionByID serves a copy
+	// of it, so an installer verifier sees the same row the service wrote
+	// without letting a lookup mutate the fixture.
+	created *types.Session
 }
 
 func (s *installSessionService) CreateSession(_ context.Context, session *types.Session) (*types.Session, error) {
@@ -3280,6 +3304,7 @@ func (s *installSessionService) CreateSession(_ context.Context, session *types.
 	if session.ID == "" {
 		session.ID = "sess-1"
 	}
+	s.created = session
 	return session, nil
 }
 
@@ -3291,8 +3316,34 @@ func (s *installSessionService) GetOwnedSession(context.Context, string) (*types
 	return nil, nil
 }
 
-func (s *installSessionService) GetSessionByID(context.Context, uint64, string) (*types.Session, error) {
-	return nil, nil
+func (s *installSessionService) GetSessionByID(
+	_ context.Context, tenantID uint64, id string,
+) (*types.Session, error) {
+	if s.created == nil || tenantID != s.created.TenantID || id != s.created.ID {
+		return nil, nil
+	}
+	// Serve the row the way the real sessionService does: a text field whose
+	// source lineage is not complete is blanked by authorizeSessionText. The
+	// fake must do the same, or a producer that forgets the lineage receipt
+	// passes here and fails in production.
+	row := *s.created
+	authorizeSessionTextLikeRead(&row)
+	return &row, nil
+}
+
+// authorizeSessionTextLikeRead mirrors the text rule in
+// sessionService.authorizeSessionText: incomplete lineage blanks the field.
+// Complete empty sets are server-owned literal text and stay visible.
+func authorizeSessionTextLikeRead(row *types.Session) {
+	if row == nil {
+		return
+	}
+	if row.TitleSourceLineage.RequireComplete() != nil {
+		row.Title = ""
+	}
+	if row.DescriptionSourceLineage.RequireComplete() != nil {
+		row.Description = ""
+	}
 }
 
 func (s *installSessionService) SetSessionOwnerID(context.Context, uint64, string, string) error {

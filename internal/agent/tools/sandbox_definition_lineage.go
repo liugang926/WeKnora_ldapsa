@@ -81,6 +81,26 @@ func (t *EditSandboxFileTool) ExecuteSourceLineage(
 	return executeCodeOwnedSandboxTool(ctx, args, t.Execute)
 }
 
+// ExecuteSourceLineage accounts for the session-scoped skill file write. The
+// tool is scoped to one install's skill directory, and the sandbox itself is
+// the WeKnora authorization boundary, so the result is a code-owned input.
+func (t *WriteSkillFileTool) ExecuteSourceLineage(
+	ctx context.Context,
+	args json.RawMessage,
+) (*types.ToolResult, error) {
+	return executeCodeOwnedSandboxTool(ctx, args, t.Execute)
+}
+
+// ExecuteSourceLineage accounts for the session-scoped skill file edit. It is
+// deliberately not a no-op: the adapter marks the result with a complete
+// source receipt, which is what lets the turn publish a code-owned input.
+func (t *EditSkillFileTool) ExecuteSourceLineage(
+	ctx context.Context,
+	args json.RawMessage,
+) (*types.ToolResult, error) {
+	return executeCodeOwnedSandboxTool(ctx, args, t.Execute)
+}
+
 // ExecuteSourceLineage accounts for the session-scoped shell operation.
 func (t *ShellExecTool) ExecuteSourceLineage(
 	ctx context.Context,

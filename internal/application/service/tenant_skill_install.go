@@ -1035,6 +1035,15 @@ func (s *TenantSkillService) openInstallerRun(
 	}
 	agentConfig := installerAgentConfig(
 		installerAgentDefaults(ctx, tenantID), configID, skillDir)
+	// Freeze the install scope before the engine is built. CreateAgentEngine
+	// rewrites the config it is handed (registerMCPTools folds
+	// MCPSelectionMode to "selected" and clears MCPServices whenever MCP wiring
+	// exists), so the ACL verifier must validate the snapshot the operator
+	// granted rather than whatever a later construction step left behind.
+	frozenConfig := freezeInstallerRunConfig(agentConfig)
+	if err := validateInstallerRunConfig(frozenConfig, configID, skillDir); err != nil {
+		return nil, fmt.Errorf("installer agent config is not install-scoped: %w", err)
+	}
 
 	chatModel, err := s.resolveInstallerModel(ctx, tenantID, record)
 	if err != nil {
@@ -1046,6 +1055,28 @@ func (s *TenantSkillService) openInstallerRun(
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create installer engine: %w", err)
+	}
+	// Engine construction is allowed to fold MCPSelectionMode (registerMCPTools
+	// does, and the frozen snapshot ignores the mode), but it must never give
+	// the run reach the install grant did not include. Re-check the live config
+	// after construction so a future constructor step cannot widen it silently.
+	if err := validateInstallerEngineReach(agentConfig); err != nil {
+		return nil, fmt.Errorf("installer engine config gained reach: %w", err)
+	}
+	// This engine bypasses sessionService.AgentQA, and with it the ordinary
+	// ACL verifier that path installs. Bind the same WeKnora-only boundary
+	// here: every turn must re-prove the server-created maintenance session,
+	// its tenant/sandbox scope and its owner before any output is published.
+	aclEngine, ok := engine.(interface {
+		SetWeKnoraACLSourceLineageVerifier(func(context.Context) error)
+	})
+	if !ok {
+		return nil, errors.New("installer agent engine does not support WeKnora ACL authorization")
+	}
+	verify := s.installerSourceLineageVerifier(tenantID, configID, sess, skillDir, frozenConfig)
+	aclEngine.SetWeKnoraACLSourceLineageVerifier(verify)
+	if err := verify(ctx); err != nil {
+		return nil, err
 	}
 	run := &installerRun{engine: engine, transcript: transcript, sessionID: sess.ID}
 	if s.streams != nil && s.messages != nil {
@@ -1636,6 +1667,175 @@ func (s *TenantSkillService) beatInstallHeartbeat(
 	}
 }
 
+// errInstallerSourceLineageDenied is the single rejection for every installer
+// lineage mismatch. It names neither the session nor the check that failed, so
+// an engine failure cannot be used to probe another tenant's install.
+var errInstallerSourceLineageDenied = errors.New(
+	"installer source lineage is unavailable or unauthorized")
+
+// freezeInstallerRunConfig returns a copy of the install config that engine
+// construction cannot mutate. CreateAgentEngine folds MCPSelectionMode to
+// "selected" on the live config whenever MCP wiring exists (registerMCPTools),
+// which is legitimate engine behaviour but changes a field the lineage check
+// reads. The verifier therefore validates this frozen copy: scalars are copied
+// by value and the slices it inspects are cloned, so a later write on the live
+// config cannot widen or narrow the scope that was authorized.
+//
+// The unexported skill-install fields ride along in the struct copy, which is
+// why the snapshot is taken here rather than rebuilt from exported fields.
+func freezeInstallerRunConfig(config *types.AgentConfig) *types.AgentConfig {
+	if config == nil {
+		return nil
+	}
+	snapshot := *config
+	snapshot.AllowedTools = append([]string(nil), config.AllowedTools...)
+	snapshot.KnowledgeBases = append([]string(nil), config.KnowledgeBases...)
+	snapshot.KnowledgeIDs = append([]string(nil), config.KnowledgeIDs...)
+	snapshot.MCPServices = append([]string(nil), config.MCPServices...)
+	snapshot.SkillDirs = append([]string(nil), config.SkillDirs...)
+	snapshot.AllowedSkills = append([]string(nil), config.AllowedSkills...)
+	snapshot.PinnedMCPServiceIDs = append([]string(nil), config.PinnedMCPServiceIDs...)
+	snapshot.PinnedSkillNames = append([]string(nil), config.PinnedSkillNames...)
+	snapshot.WritableKBIDs = append([]string(nil), config.WritableKBIDs...)
+	return &snapshot
+}
+
+// validateInstallerEngineReach re-checks the live config after engine
+// construction. It deliberately ignores MCPSelectionMode: CreateAgentEngine
+// legitimately folds "none" to "selected" whenever MCP wiring exists. What it
+// does not allow is actual reach — MCP services, web search or knowledge — or
+// the loss of the install-mode grant that scopes the shell to one directory.
+func validateInstallerEngineReach(config *types.AgentConfig) error {
+	if config == nil {
+		return errors.New("installer agent config is missing")
+	}
+	if !config.SkillInstallMode() {
+		return errors.New("installer engine lost install mode")
+	}
+	if config.WebSearchEnabled {
+		return errors.New("installer engine enabled web search")
+	}
+	if len(config.MCPServices) != 0 {
+		return errors.New("installer engine gained MCP services")
+	}
+	if len(config.KnowledgeBases) != 0 {
+		return errors.New("installer engine gained knowledge bases")
+	}
+	return nil
+}
+
+// validateInstallerRunConfig proves the config built by installerAgentConfig
+// still confines the run to the install path. A config that gained web search,
+// MCP, knowledge or a different sandbox scope must fail closed rather than run
+// with reach the operator never granted.
+func validateInstallerRunConfig(config *types.AgentConfig, configID, skillDir string) error {
+	if config == nil {
+		return errors.New("installer agent config is missing")
+	}
+	if strings.TrimSpace(skillDir) == "" || !config.SkillInstallMode() ||
+		config.SkillInstallDir() != skillDir {
+		return errors.New("installer agent config is not scoped to this skill directory")
+	}
+	if config.SandboxConfigID != configID {
+		return errors.New("installer agent config targets another sandbox config")
+	}
+	if config.WebSearchEnabled || config.WebSearchMaxResults != 0 {
+		return errors.New("installer agent config enables web search")
+	}
+	if config.MCPSelectionMode != "none" || len(config.MCPServices) != 0 {
+		return errors.New("installer agent config enables MCP services")
+	}
+	if len(config.KnowledgeBases) != 0 || len(config.KnowledgeIDs) != 0 {
+		return errors.New("installer agent config attaches knowledge")
+	}
+	return nil
+}
+
+// installerSourceLineageVerifier returns the ACL check the installer engine
+// runs before it publishes anything. The installer is a server-only
+// maintenance run, so this check does not trust the model or the stored agent
+// record: the session row must still be the exact server-created install
+// session for this tenant, sandbox config and owner, and the engine config
+// must still be the install-scoped one.
+func (s *TenantSkillService) installerSourceLineageVerifier(
+	tenantID uint64,
+	configID string,
+	sess *types.Session,
+	skillDir string,
+	config *types.AgentConfig,
+) func(context.Context) error {
+	expectedOwner := ""
+	sessionID := ""
+	if sess != nil {
+		expectedOwner = sess.UserID
+		sessionID = sess.ID
+	}
+	// A host (Lite) install deliberately leaves SandboxConfigID unset on its
+	// maintenance session: no pin path may ever see the local target, and
+	// startHostMaintenanceSession is documented to keep it empty. Every other
+	// target pins the config the install runs in, so the row must name it.
+	expectedSandboxConfigID := configID
+	if sandbox.IsHostSkillTarget(configID) {
+		expectedSandboxConfigID = ""
+	}
+	return func(ctx context.Context) error {
+		if ctx == nil {
+			return errInstallerSourceLineageDenied
+		}
+		// A dead context is an infrastructure timeout, not an authorization
+		// verdict; propagate it so the engine reports the real cause.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// runInstall stamps the tenant on the context before dispatching either
+		// the image or the host path, so a missing tenant is not a production
+		// shape: fail closed rather than silently skipping the tenant check.
+		tenant, ok := types.TenantIDFromContext(ctx)
+		if !ok || tenant == 0 || tenant != tenantID {
+			return errInstallerSourceLineageDenied
+		}
+		if sessionID == "" {
+			return errInstallerSourceLineageDenied
+		}
+		if err := validateInstallerRunConfig(config, configID, skillDir); err != nil {
+			return errInstallerSourceLineageDenied
+		}
+		if s.sessions == nil {
+			return errInstallerSourceLineageDenied
+		}
+		row, err := s.sessions.GetSessionByID(ctx, tenantID, sessionID)
+		if err != nil || row == nil {
+			return errInstallerSourceLineageDenied
+		}
+		if row.ID != sessionID || row.TenantID != tenantID {
+			return errInstallerSourceLineageDenied
+		}
+		if row.SandboxConfigID != expectedSandboxConfigID {
+			return errInstallerSourceLineageDenied
+		}
+		// A fork copies its parent's title and description. The server-created
+		// maintenance session is a root session, so a row that names a parent
+		// never came from this path even if it copied the marker.
+		if row.ParentSessionID != "" {
+			return errInstallerSourceLineageDenied
+		}
+		// Both startMaintenanceSession and startHostMaintenanceSession write
+		// this exact marker; the client session API strips it
+		// (SanitizeClientSessionDescription), so a row carrying it was created
+		// by one of this server-side install paths.
+		if row.Description != types.SkillMaintenanceSessionMarker+"install" {
+			return errInstallerSourceLineageDenied
+		}
+		if row.UserID != expectedOwner {
+			return errInstallerSourceLineageDenied
+		}
+		if owner := types.SessionOwnerIDFromContext(ctx); owner != "" && owner != expectedOwner {
+			return errInstallerSourceLineageDenied
+		}
+		return nil
+	}
+}
+
 // startMaintenanceSession opens the session one image operation runs in. The
 // operation name is carried into the session because the transcript is kept
 // deliberately, for troubleshooting: filing a removal's under "Skill install"
@@ -1664,12 +1864,26 @@ func (s *TenantSkillService) startMaintenanceSession(
 	if mgr.GetType() == sandbox.SandboxTypeDisabled {
 		return nil, nil, errors.New("sandbox execution is disabled for this workspace")
 	}
+	// Title and description are server-generated literals, so the producer can
+	// assert a complete empty set instead of leaving them unknown. Without this
+	// the console's session read path blanks both fields, including the
+	// maintenance marker the installer verifier depends on.
+	titleLineage, err := types.NewCompleteSourceLineage()
+	if err != nil {
+		return nil, nil, fmt.Errorf("build %s session title lineage: %w", operation, err)
+	}
+	descriptionLineage, err := types.NewCompleteSourceLineage()
+	if err != nil {
+		return nil, nil, fmt.Errorf("build %s session description lineage: %w", operation, err)
+	}
 	sess, err := s.sessions.CreateSession(ctx, &types.Session{
-		TenantID:        tenantID,
-		UserID:          sessionUserIDFromContext(ctx),
-		Title:           "Skill " + operation,
-		Description:     types.SkillMaintenanceSessionMarker + operation,
-		SandboxConfigID: configID,
+		TenantID:                 tenantID,
+		UserID:                   sessionUserIDFromContext(ctx),
+		Title:                    "Skill " + operation,
+		TitleSourceLineage:       titleLineage,
+		Description:              types.SkillMaintenanceSessionMarker + operation,
+		DescriptionSourceLineage: descriptionLineage,
+		SandboxConfigID:          configID,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("create %s session: %w", operation, err)

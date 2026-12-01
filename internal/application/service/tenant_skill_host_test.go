@@ -10,10 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func liteHost(tree HostSkillTree, installer HostSkillInstaller) HostSandboxManager {
@@ -180,10 +183,31 @@ func (f *fakeHostSkillInstaller) WriteSessionFile(_ context.Context, sessionID, 
 func hostInstallFixture(t *testing.T) (*installFixture, *fakeHostSkillTree, *fakeHostSkillInstaller) {
 	t.Helper()
 	fx := newInstallFixture(t)
+	// Host installs must run against the real session service and repo: the
+	// installer verifier re-reads the session through GetSessionByID, which
+	// applies authorizeSessionText. The default fake serves the in-memory row
+	// unchanged, so it cannot catch a producer that forgets the lineage receipt.
+	fx.svc.sessions = newHostSessionService(t)
 	tree := newFakeHostSkillTree(filepath.Join(t.TempDir(), ".weknora", "skills"))
 	installer := &fakeHostSkillInstaller{capableManager: capableManager{typ: sandbox.SandboxTypeHost}}
 	fx.svc.host = liteHost(tree, installer)
 	return fx, tree, installer
+}
+
+// newHostSessionService is the production session service on a temp sqlite file.
+// A file database (rather than :memory:) keeps the background install goroutine
+// and the test on the same schema.
+func newHostSessionService(t *testing.T) *sessionService {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sessions.db")), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&types.Session{}))
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return &sessionService{sessionRepo: repository.NewSessionRepository(db)}
 }
 
 // installArchive builds the same zip the remote install fixture uses.
@@ -274,6 +298,64 @@ func TestHostInstallActivatesVersionAndMarksReady(t *testing.T) {
 	require.Empty(t, installer.bound, "the install session must be unbound when the run ends")
 	require.Empty(t, fx.snapshotLog(), "host installs never create provider snapshots")
 	require.Empty(t, fx.staleMarks, "host installs never invalidate remote sandboxes")
+}
+
+// The host maintenance session must survive the console read path the
+// installer verifier itself uses. Before the lineage fix authorizeSessionText
+// blanked the marker and every Lite install failed its own ACL check.
+func TestHostInstallSessionSurvivesTheRealAuthorizedRead(t *testing.T) {
+	fx := newInstallFixture(t)
+	sessions := newHostSessionService(t)
+	fx.svc.sessions = sessions
+	ctx := context.WithValue(ctxWithTenant(7), types.UserIDContextKey, "owner-a")
+
+	sess, err := fx.svc.startHostMaintenanceSession(ctx, 7, "install")
+	require.NoError(t, err)
+	t.Logf("startHostMaintenanceSession Description=%q", sess.Description)
+	require.NoError(t, sess.TitleSourceLineage.RequireComplete())
+	require.NoError(t, sess.DescriptionSourceLineage.RequireComplete())
+	require.Empty(t, sess.SandboxConfigID, "the host session must not carry a sandbox pin")
+
+	row, err := sessions.GetSessionByID(ctx, 7, sess.ID)
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	t.Logf("real GetSessionByID Description=%q Title=%q", row.Description, row.Title)
+	require.Equal(t, types.SkillMaintenanceSessionMarker+"install", row.Description,
+		"the real authorized read must preserve the installer marker")
+	require.Equal(t, "Skill install", row.Title)
+
+	run, err := fx.svc.openInstallerRun(ctx, 7, sandbox.HostSkillTargetID, sess,
+		installSkillDir, &installTranscript{assistantMessageID: "msg-1"})
+	t.Logf("openInstallerRun(host) err=%v", err)
+	require.NoError(t, err, "host openInstallerRun must pass with the real read path")
+	require.NoError(t, run.engine.(*installAgentEngine).aclVerifier(ctx))
+}
+
+// The negative half of the same read path: a session written the way the
+// pre-fix host producer wrote it (marker but no lineage) is blanked by the real
+// service and must be denied rather than trusted.
+func TestHostInstallSessionWithoutLineageIsRejectedByTheRealReadPath(t *testing.T) {
+	fx := newInstallFixture(t)
+	sessions := newHostSessionService(t)
+	fx.svc.sessions = sessions
+	ctx := context.WithValue(ctxWithTenant(7), types.UserIDContextKey, "owner-a")
+
+	unproven, err := sessions.CreateSession(ctx, &types.Session{
+		TenantID:    7,
+		UserID:      "owner-a",
+		Title:       "Skill install",
+		Description: types.SkillMaintenanceSessionMarker + "install",
+	})
+	require.NoError(t, err)
+
+	row, err := sessions.GetSessionByID(ctx, 7, unproven.ID)
+	require.NoError(t, err)
+	require.Empty(t, row.Description, "authorizeSessionText must blank an unproven marker")
+	require.Empty(t, row.Title)
+
+	_, err = fx.svc.openInstallerRun(ctx, 7, sandbox.HostSkillTargetID, unproven,
+		installSkillDir, &installTranscript{assistantMessageID: "msg-1"})
+	require.ErrorIs(t, err, errInstallerSourceLineageDenied)
 }
 
 func TestHostInstallFailureKeepsPreviousVersion(t *testing.T) {
