@@ -85,9 +85,9 @@ func (s *transcriptStreams) types() []types.ResponseType {
 
 // transcriptMessages is the durable half. Only the two calls the transcript
 // makes are implemented; the rest panic so an accidental new dependency on the
-// repository surfaces as a test failure rather than a silent nil write.
+// message service surfaces as a test failure rather than a silent nil write.
 type transcriptMessages struct {
-	interfaces.MessageRepository
+	interfaces.MessageService
 	created []*types.Message
 	updated []*types.Message
 	err     error

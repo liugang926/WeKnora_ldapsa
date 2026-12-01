@@ -192,11 +192,18 @@ func (sink *installSteerSink) PersistSteerMessage(
 ) string {
 	// A deterministic ID makes retries after a failed consumed write safe.
 	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte(sessionID+":"+messageID+":"+steerID)).String()
+	// The message service admits a write only under a non-empty request ID;
+	// the install run's own request is the stable value across retries.
+	requestID, ok := types.RequestIDFromContext(ctx)
+	if !ok {
+		requestID = "skill-install-steer:" + steerID
+	}
 	_, err := sink.service.messages.CreateMessage(
 		ctx,
 		&types.Message{
 			ID:          id,
 			SessionID:   sessionID,
+			RequestID:   requestID,
 			Role:        "user",
 			Content:     content,
 			IsCompleted: true,

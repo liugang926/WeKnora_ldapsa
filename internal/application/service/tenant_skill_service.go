@@ -73,9 +73,11 @@ type TenantSkillService struct {
 
 	// streams and messages are the two halves of an install transcript: the
 	// replayable event log the console tails, and the durable rows it falls
-	// back to once the log's TTL has passed.
+	// back to once the log's TTL has passed. messages is the message service,
+	// not the repository: the transcript's writes must mint the producer
+	// boundary the repository records for every message row.
 	streams  interfaces.StreamManager
-	messages interfaces.MessageRepository
+	messages interfaces.MessageService
 
 	// host is Lite's OS sandbox. The zero value keeps the standard edition on
 	// the remote-config path; Desktop plus SkillsAvailable accepts "host".
@@ -145,7 +147,7 @@ func NewTenantSkillService(
 	models interfaces.ModelService,
 	redisClient *redis.Client,
 	streams interfaces.StreamManager,
-	messages interfaces.MessageRepository,
+	messages interfaces.MessageService,
 	host HostSandboxManager,
 ) *TenantSkillService {
 	return &TenantSkillService{
