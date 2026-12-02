@@ -79,14 +79,14 @@ func TestInstallGuidanceUnprocessedOnFailure(t *testing.T) {
 	require.Equal(t, "unprocessed", state.Messages[0].Status)
 }
 
-func TestInstallGuidanceArrivingAtNaturalStopContinuesBeforeSnapshot(t *testing.T) {
+func TestInstallGuidanceAtNaturalStopIsRefusedAndTheInstallCompletes(t *testing.T) {
 	fx := newInstallFixture(t)
 	fx.svc.streams = stream.NewMemoryStreamManager()
 	calls := 0
 	fx.afterExecute = func() {
 		calls++
 		if calls == 1 {
-			require.NoError(
+			require.Error(
 				t,
 				fx.svc.SteerInstall(
 					context.Background(),
@@ -101,16 +101,16 @@ func TestInstallGuidanceArrivingAtNaturalStopContinuesBeforeSnapshot(t *testing.
 		}
 	}
 	require.NoError(t, fx.svc.runInstall(context.Background(), 7, "cfg-1", "sk-1", fx.bundle))
-	require.Equal(t, 2, calls)
+	require.Equal(t, 1, calls)
 	require.Contains(t, fx.events, "create-snapshot")
 	state, err := fx.svc.InstallGuidance(context.Background(), 7, "cfg-1", "sk-1")
 	require.NoError(t, err)
 	require.False(t, state.Accepting)
-	require.Len(t, state.Messages, 1)
-	require.Equal(t, "injected", state.Messages[0].Status)
+	require.Empty(t, state.Messages)
+	require.NotContains(t, fx.agentPrompts[0], "Check the external CLI too")
 }
 
-func TestInstallGuidanceSurvivesRepairRound(t *testing.T) {
+func TestInstallerRepairRoundRunsWithoutSteeredGuidance(t *testing.T) {
 	fx := newInstallFixture(t)
 	fx.svc.streams = stream.NewMemoryStreamManager()
 	fx.loadCheckExitCodes = []int{skillVerifyRepairableExit, 0}
@@ -118,7 +118,7 @@ func TestInstallGuidanceSurvivesRepairRound(t *testing.T) {
 	fx.beforeExecute = func() {
 		if first {
 			first = false
-			require.NoError(
+			require.Error(
 				t,
 				fx.svc.SteerInstall(
 					context.Background(),
@@ -134,7 +134,7 @@ func TestInstallGuidanceSurvivesRepairRound(t *testing.T) {
 	}
 	require.NoError(t, fx.svc.runInstall(context.Background(), 7, "cfg-1", "sk-1", fx.bundle))
 	require.Len(t, fx.agentPrompts, 2)
-	require.Contains(t, fx.agentPrompts[1], "Use our package mirror")
+	require.NotContains(t, fx.agentPrompts[1], "Use our package mirror")
 }
 
 func TestInstallGuidanceCloseAndSendAcrossReplicas(t *testing.T) {
@@ -216,11 +216,11 @@ func (s failingGuidanceConsumption) UpdateSteerEventData(
 	return false, context.DeadlineExceeded
 }
 
-func TestInstallGuidancePersistenceFailurePreventsSnapshot(t *testing.T) {
+func TestInstallGuidanceIsRefusedWhenConsumptionIsBroken(t *testing.T) {
 	fx := newInstallFixture(t)
 	fx.svc.streams = failingGuidanceConsumption{stream.NewMemoryStreamManager()}
 	fx.beforeExecute = func() {
-		require.NoError(
+		require.Error(
 			t,
 			fx.svc.SteerInstall(
 				context.Background(),
@@ -234,12 +234,12 @@ func TestInstallGuidancePersistenceFailurePreventsSnapshot(t *testing.T) {
 		)
 	}
 	err := fx.svc.runInstall(context.Background(), 7, "cfg-1", "sk-1", fx.bundle)
-	require.ErrorContains(t, err, "guidance could not be processed")
-	require.NotContains(t, fx.events, "create-snapshot")
+	require.NoError(t, err)
+	require.Contains(t, fx.events, "create-snapshot")
 	state, err := fx.svc.InstallGuidance(context.Background(), 7, "cfg-1", "sk-1")
 	require.NoError(t, err)
 	require.False(t, state.Accepting)
-	require.Equal(t, "unprocessed", state.Messages[0].Status)
+	require.Empty(t, state.Messages)
 }
 
 func TestReinstallWithInstructionsDoesNotSkipReadyArchive(t *testing.T) {
@@ -262,4 +262,28 @@ func TestReinstallWithInstructionsDoesNotSkipReadyArchive(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	require.NotEmpty(t, fx.agentPrompts)
 	require.Contains(t, fx.agentPrompts[0], "Install and verify the CLI")
+}
+
+// The engine cannot consume install guidance until installSteerSink carries
+// original material, but the sink's own failure contract still matters for the
+// day it is restored: a failed consumption write must leave the event pending
+// so the run cannot advance to snapshot/verification with unprocessed input.
+func TestInstallGuidancePersistenceFailureLeavesInputPending(t *testing.T) {
+	fx, sink := newGuidanceFixture(t)
+	streams := failingGuidanceConsumption{stream.NewMemoryStreamManager()}
+	fx.svc.streams = streams
+	ctx := context.Background()
+	require.NoError(t, streams.SetLiveRun(ctx, installSteerSession("sess-1"), "msg-1", ""))
+
+	id := uuid.NewString()
+	require.NoError(t, fx.svc.SteerInstall(ctx, 7, "cfg-1", "sk-1", "msg-1", id, "Verify bsk"))
+	pending, _, err := sink.PollSteer(ctx, "sess-1", "msg-1", 0)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Empty(t, sink.PersistSteerMessage(ctx, "sess-1", "msg-1", id, "Verify bsk", nil, "web"))
+	require.Error(t, sink.err, "the failed consumption write is reported")
+
+	closed, err := sink.closeIfDrained(ctx)
+	require.NoError(t, err)
+	require.False(t, closed, "an unconsumed guidance event blocks the transition to verification")
 }

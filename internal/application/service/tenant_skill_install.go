@@ -1080,10 +1080,46 @@ func (s *TenantSkillService) openInstallerRun(
 	}
 	run := &installerRun{engine: engine, transcript: transcript, sessionID: sess.ID}
 	if s.streams != nil && s.messages != nil {
-		run.steer = &installSteerSink{service: s, transcript: transcript}
-		engine.SetSteerSink(run.steer)
+		sink := &installSteerSink{service: s, transcript: transcript}
+		if bindInstallerSteerSink(ctx, engine, sess.ID, sink) {
+			run.steer = sink
+		}
 	}
 	return run, nil
+}
+
+// bindInstallerSteerSink binds sink to engine only when the engine can accept
+// it. AgentEngine.SetSteerSink composes checkOriginalSteerSinkInputs into every
+// lineage and round-boundary check, and rejects any sink that does not
+// implement types.OriginalSteerSink with ErrSourceLineageUnknown. That failure
+// becomes "agent source lineage is unavailable or unauthorized" before the
+// first model call, so an unusable sink must stay unbound: the installer turn
+// then runs, and steering is simply unavailable until the sink gains the
+// original-material capability.
+//
+// TODO(install-steer): restore install-time steering by implementing
+// types.OriginalSteerSink on installSteerSink the same way
+// handler/session/steer_original_material.go does: PersistSteerMaterial,
+// PollSteer and CheckOriginalSteerInputs over the original-material store.
+// Do not weaken the engine lineage checks or fake OriginalSteerSink to make
+// the binding succeed.
+func bindInstallerSteerSink(
+	ctx context.Context,
+	engine interfaces.AgentEngine,
+	sessionID string,
+	sink types.SteerSink,
+) bool {
+	original, ok := sink.(types.OriginalSteerSink)
+	if !ok {
+		logger.Warnf(ctx,
+			"[skill] install steering unavailable for session %s: steer sink does not implement "+
+				"types.OriginalSteerSink (no original-material producer); the engine was left without "+
+				"a steer sink so the installer turn is not rejected at its first lineage check",
+			sessionID)
+		return false
+	}
+	engine.SetSteerSink(original)
+	return true
 }
 
 // round runs one installer turn.
