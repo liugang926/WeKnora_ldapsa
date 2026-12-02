@@ -27,7 +27,7 @@ func (m *tenantRequiringTranscriptMessages) CreateMessage(
 }
 
 func (m *tenantRequiringTranscriptMessages) UpdateMessage(
-	ctx context.Context, msg *types.Message,
+	ctx context.Context, _ *types.Message,
 ) error {
 	types.MustTenantIDFromContext(ctx)
 	m.updated++
