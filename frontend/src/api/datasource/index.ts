@@ -268,3 +268,28 @@ export async function collectNextcloudGC(id: string): Promise<NextcloudGCPreview
 export async function retryNextcloudGC(id: string) {
   return post(`/api/v1/datasource/nextcloud-gc-jobs/${encodeURIComponent(id)}/retry`, {})
 }
+
+export type DingTalkMediaStatus = 'authorized' | 'reauthorize' | 'unconfigured'
+
+function mediaAuthorizationPath(id: string) {
+  return `/api/v1/datasource/${encodeURIComponent(id)}/media-authorization`
+}
+
+export async function getDingTalkMediaStatus(id: string) {
+  const response = await get<{ data: { status: DingTalkMediaStatus } }>(mediaAuthorizationPath(id))
+  return response.data.status
+}
+
+export async function startDingTalkMediaAuthorization(id: string, redirectURI: string) {
+  const response = await post<{ data: { authorization_url: string; state: string } }>(
+    mediaAuthorizationPath(id) + '/start', { redirect_uri: redirectURI },
+  )
+  return response.data
+}
+
+export async function completeDingTalkMediaAuthorization(id: string, code: string, state: string) {
+  const response = await post<{ data: { status: DingTalkMediaStatus } }>(
+    mediaAuthorizationPath(id) + '/complete', { code, state },
+  )
+  return response.data.status
+}

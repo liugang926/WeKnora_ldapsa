@@ -127,10 +127,19 @@ func isSerializationConflict(err error) bool {
 }
 
 func dingTalkSyncFailure(result *types.SyncResult, title, code string, err error) {
+	message := "DingTalk synchronization could not complete; retry and check the server log"
+	switch {
+	case errors.Is(err, repository.ErrDingTalkMediaAuthorization):
+		code = "dingtalk_media_authorization_required"
+		message = "请在钉钉数据源设置中授权读取文档图片，并确认操作人可访问该文档。已保留上一版本。"
+	case errors.Is(err, repository.ErrDingTalkMediaIncomplete):
+		code = "dingtalk_media_incomplete"
+		message = "文档图片读取不完整，已保留上一版本。请检查媒体可用性后重试。"
+	}
 	result.Failed++
 	recordSyncError(result, types.SyncItemError{
 		Title: title, Code: code,
-		Message: "DingTalk synchronization could not complete; retry and check the server log",
+		Message: message,
 	})
 	logger.Errorf(context.Background(), "DingTalk sync stage=%s: %v", code, err)
 }
@@ -289,6 +298,7 @@ func (s *DataSourceService) processDingTalkSync(
 	// through the context so the sync page can render a percentage during
 	// the (potentially hour-long) download phase. The values only wrap the
 	// existing context chain; cancellation semantics are unchanged.
+	ctx = dingtalk.WithMediaTokenProvider(ctx, s.mediaTokenForFetch(ds))
 	ctx = datasource.WithFetchProgress(ctx, progress.reportFetch)
 	full, tombstones, err := s.sourceInputs.DingTalkRefetchState(ctx)
 	if err != nil {

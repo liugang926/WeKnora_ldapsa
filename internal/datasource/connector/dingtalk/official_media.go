@@ -42,7 +42,7 @@ func newOfficialMedia(nodeID, token string) *officialMedia {
 // response for this node into a transient signed URL. No URL is a durable ID.
 func (m *officialMedia) resolve(ctx context.Context, src string) (string, error) {
 	if m == nil {
-		return "", errors.New("official document media authorization is not configured")
+		return "", ErrNativeMediaAuthorization
 	}
 	if m.refs == nil {
 		refs, err := m.index(ctx)
@@ -177,6 +177,9 @@ func (m *officialMedia) call(ctx context.Context, name string, args map[string]a
 		return nil, errors.New("official document media gateway unavailable")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, ErrNativeMediaAuthorization
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("official document media gateway rejected request (HTTP %d)", resp.StatusCode)
 	}

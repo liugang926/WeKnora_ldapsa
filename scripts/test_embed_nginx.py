@@ -94,6 +94,17 @@ def check():
                     if attempt == 29:
                         raise
                     time.sleep(0.1)
+            callback_probe = "media-callback-test-code"
+            for method in ("GET", "HEAD"):
+                with request("/dingtalk/media-callback?authCode=" + callback_probe, method) as response:
+                    assert response.status == 200
+                    assert response.headers["Cache-Control"] == "no-store"
+                    assert response.headers["Referrer-Policy"] == "no-referrer"
+                    assert response.headers["X-Frame-Options"] == "SAMEORIGIN"
+                    assert response.headers["X-Content-Type-Options"] == "nosniff"
+                    assert response.headers["X-XSS-Protection"] == "1; mode=block"
+                    assert response.read() == (b"main SPA" if method == "GET" else b"")
+            assert callback_probe not in docker("logs", cid)
             for method in ("GET", "HEAD"):
                 for path in ("/embed/active", "/embed/active?token=ignored"):
                     with request(path, method) as response:
