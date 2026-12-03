@@ -23,6 +23,12 @@ func TestNormalizeImportExtension(t *testing.T) {
 	}
 }
 
+func TestPrivateDingTalkSnapshotIsNotAnUploadFormat(t *testing.T) {
+	if IsSupportedImportExtension("adocmedia") {
+		t.Fatal("private native image snapshots must not be accepted by ordinary imports")
+	}
+}
+
 func TestIsSupportedImportExtension(t *testing.T) {
 	tests := []struct {
 		ext  string

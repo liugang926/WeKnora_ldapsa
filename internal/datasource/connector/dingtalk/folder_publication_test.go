@@ -113,6 +113,30 @@ func TestSignedFolderPublication(t *testing.T) {
 				result, err := store.PublishDingTalkOriginal(bound, k, item.Content)
 				require.NoError(t, err)
 				require.Equal(t, "created", result.Outcome)
+				if tc.name == "flat" && item.ExternalID == "doc" {
+					next, err := store.BeginDingTalkPublicationFetch(claim, ds, run.ID)
+					require.NoError(t, err)
+					degraded, err := dingtalk.IncompleteMediaFixture().FetchAll(next, cfg, cfg.ResourceIDs)
+					require.NoError(t, err)
+					require.Len(t, degraded, 1)
+					partial := degraded[0]
+					partialCtx, err := store.BindDingTalkOriginalArtifact(next, &partial)
+					require.NoError(t, err)
+					candidate := *k
+					candidate.ID = "partial-candidate"
+					m := maps.Clone(partial.Metadata)
+					m["datasource_id"], m["external_id"], m["source_resource_id"] = ds.ID, partial.ExternalID, partial.SourceResourceID
+					candidate.Metadata, err = json.Marshal(m)
+					require.NoError(t, err)
+					hash := md5.Sum(partial.Content)
+					candidate.FileHash = hex.EncodeToString(hash[:])
+					candidate.FileSize = int64(len(partial.Content))
+					_, err = store.PublishDingTalkOriginal(partialCtx, &candidate, partial.Content)
+					require.ErrorContains(t, err, "kept previous publication")
+					var preserved types.Knowledge
+					require.NoError(t, db.First(&preserved, "id = ?", k.ID).Error)
+					require.Equal(t, k.FileHash, preserved.FileHash)
+				}
 				snapshot, err := store.CaptureKnowledgeBuildInputs(ctx, types.KnowledgeBuildInputCaptureRequest{
 					TenantID: 7, KnowledgeBaseID: "kb", KnowledgeID: k.ID, Expected: result.Proof,
 				})

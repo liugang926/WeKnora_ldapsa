@@ -912,3 +912,23 @@ test('unavailable Feishu selection refreshes deleted item title when list snapsh
     assert.ok(f.calls.some(c => c.method === 'getDataSource' && c.args[0] === 'ds-feishu-stale'))
   } finally { f.close() }
 })
+
+test('DingTalk folder layout is opt-in and round-trips without rewriting other settings', async () => {
+  const f = await fixture({ type: 'dingtalk', settings: { max_download_mib: 128 } })
+  try {
+    assert.equal(f.vm.dingtalkPreserveFolders, false)
+    assert.deepEqual({ ...f.vm.buildConfigPayload().settings }, { max_download_mib: 128 })
+    f.vm.dingtalkPreserveFolders = true
+    await f.vm.handleSubmit()
+    const update = f.calls.find(call => call.method === 'updateDataSource')!
+    assert.deepEqual(update.args[1].config.settings, { max_download_mib: 128, preserve_folder_structure: true })
+  } finally { f.close() }
+
+  const legacy = await fixture({ type: 'dingtalk', settings: { preserve_folder_structure: ' ON ' } })
+  try {
+    assert.equal(legacy.vm.dingtalkPreserveFolders, true)
+    assert.equal(legacy.vm.buildConfigPayload().settings.preserve_folder_structure, ' ON ')
+    legacy.vm.dingtalkPreserveFolders = false
+    assert.equal(legacy.vm.buildConfigPayload().settings.preserve_folder_structure, false)
+  } finally { legacy.close() }
+})

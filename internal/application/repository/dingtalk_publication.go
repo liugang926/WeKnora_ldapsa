@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
+
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -159,6 +161,9 @@ func (s *KnowledgeInputProvenanceStore) PublishDingTalkOriginal(
 		found := err == nil
 		var oldKnowledge types.Knowledge
 		if found && !old.Tombstone {
+			if artifact.Metadata[adocmedia.IncompleteMetadata] == "true" && old.ItemDigest != artifact.Fact.ItemDigest {
+				return errors.New("DingTalk document images incomplete; kept previous publication")
+			}
 			if err := tx.Where("id = ? AND tenant_id = ? AND knowledge_base_id = ?",
 				old.KnowledgeID,
 				f.Tenant,

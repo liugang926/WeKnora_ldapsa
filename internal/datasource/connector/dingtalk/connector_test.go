@@ -28,6 +28,8 @@ type fakeAPI struct {
 	downloadErrors map[string]error
 }
 
+func (f *fakeAPI) nativeImageReader(context.Context, string) *nativeImages { return nil }
+
 func (f *fakeAPI) listWorkspaces(context.Context) ([]workspace, error) {
 	return f.workspaces, nil
 }

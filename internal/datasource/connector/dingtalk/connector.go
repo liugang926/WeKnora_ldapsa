@@ -14,6 +14,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/datasource"
+	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -1018,6 +1019,10 @@ func (c *Connector) sync(
 			} else {
 				sealFetchedArtifact(ctx, &item, scope, document, configDigest)
 				newRevisions[document.ID] = revision
+				// Text-only fallbacks must be revisited even if the source does not change.
+				if item.Metadata[adocmedia.IncompleteMetadata] == "true" {
+					newRevisions[document.ID] = ""
+				}
 				synced++
 			}
 			items = append(items, item)
@@ -1435,12 +1440,7 @@ func readDocument(
 		if err != nil {
 			return types.FetchedItem{}, err
 		}
-		rendered := renderDocument(document.title(), blocks)
-		// The renderer stays context-free; the warning is emitted here, where
-		// both the request context and the node identity are known. Uploaded
-		// files take the default branch and have no rendering step to lose.
-		warnUnknownBlockTypes(ctx, document, rendered)
-		return fetchedDocument(sourceResourceID, workspaceID, document, rendered, folders), nil
+		return renderFetchedADOC(ctx, api, sourceResourceID, workspaceID, document, folders, blocks)
 	default:
 		data, err := api.downloadDocument(ctx, document.ID)
 		if err != nil {

@@ -414,6 +414,7 @@ export default {
     dingTalkGrantRevoked: 'The previous schedule authorization is no longer valid.',
     connectorUnavailable: 'This data source extension is not enabled on this server.',
     dingtalkDownloadLimit: 'Download limit per file (MiB)',
+    dingtalkPreserveFolders: 'Preserve the DingTalk knowledge base folder structure',
     dingtalkDownloadLimitHint: 'Enter a whole number from 1 to 256. The default is 64 MiB.',
     scheduleDailyCustom: 'Daily at fixed time (custom)',
     scheduleDailyTime: 'Time',

@@ -22,6 +22,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/common"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser/anydoc"
@@ -5368,8 +5369,20 @@ func (s *knowledgeService) convert(
 	logger.Infof(ctx, "[convert] kb=%s fileType=%s isURL=%v engine=%q rules=%+v",
 		kb.ID, fileType, isURL, parserEngine, eff.ChunkingConfig.ParserEngineRules)
 
-	var reader interfaces.DocReader = s.resolveDocReader(ctx, parserEngine, fileType, isURL, mergedOverrides)
-	if reader == nil {
+	privateSnapshot := normalizeFileExtension(fileType) == adocmedia.Extension
+	var reader interfaces.DocReader
+	if privateSnapshot {
+		proof := payload.OriginalInput
+		if isURL || payload.FileURL != "" || knowledge.Channel != types.ConnectorTypeDingTalk ||
+			knowledge.FileType != adocmedia.Extension || s.knowledgeInputs == nil || proof == nil ||
+			proof.KnowledgeID != knowledge.ID || proof.KnowledgeBaseID != kb.ID ||
+			proof.TenantID != knowledge.TenantID {
+			return nil, types.ErrSourceLineageUnknown
+		}
+	} else {
+		reader = s.resolveDocReader(ctx, parserEngine, fileType, isURL, mergedOverrides)
+	}
+	if reader == nil && !privateSnapshot {
 		logger.Errorf(ctx, "[convert] no doc reader for kb=%s knowledge=%s fileType=%s engine=%q isURL=%v",
 			kb.ID, knowledge.ID, fileType, parserEngine, isURL)
 		knowledge.ParseStatus = "failed"
@@ -5398,7 +5411,14 @@ func (s *knowledgeService) convert(
 			return result, taskErr
 		}
 		defer fileReader.Close()
-		contentBytes, err := io.ReadAll(fileReader)
+		var input io.Reader = fileReader
+		if privateSnapshot {
+			input = io.LimitReader(fileReader, adocmedia.MaxBundleBytes+1)
+		}
+		contentBytes, err := io.ReadAll(input)
+		if privateSnapshot && len(contentBytes) > adocmedia.MaxBundleBytes {
+			err = errors.New("oversized native document snapshot")
+		}
 		if err != nil {
 			result, taskErr := s.failKnowledge(ctx, knowledge, isLastRetry, "failed to read file: %v", err)
 			s.failStageWithRetry(ctx, knowledge.ID, types.StageDocReader,
@@ -5457,7 +5477,13 @@ func (s *knowledgeService) convert(
 		docInput["parser_engine"] = req.ParserEngine
 		s.beginStage(ctx, knowledge.ID, types.StageDocReader, docInput)
 	}
-	result, err := s.callDocReaderWithTimeout(ctx, reader, req)
+	var result *types.ReadResult
+	var err error
+	if privateSnapshot {
+		result, err = adocmedia.Decode(req.FileContent)
+	} else {
+		result, err = s.callDocReaderWithTimeout(ctx, reader, req)
+	}
 	if err == nil && result == nil {
 		err = fmt.Errorf("document parser returned no result")
 	}
@@ -5619,6 +5645,12 @@ func (s *knowledgeService) preflightReparseEngine(
 	engine := eff.ChunkingConfig.ResolveParserEngine(fileType)
 	if isURL {
 		engine = eff.ChunkingConfig.ResolveParserEngine("url")
+	}
+	if fileType == adocmedia.Extension {
+		if knowledge.Channel != types.ConnectorTypeDingTalk || knowledge.FilePath == "" {
+			return types.ErrSourceLineageUnknown
+		}
+		return nil
 	}
 	if s.resolveDocReader(ctx, engine, fileType, isURL, overrides) == nil {
 		return werrors.NewBadRequestError(fmt.Sprintf(

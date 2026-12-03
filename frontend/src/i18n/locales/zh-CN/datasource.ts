@@ -677,6 +677,7 @@ export default {
     dingTalkGrantUnavailable: '无法读取当前定时同步授权。',
     dingTalkGrantRevoked: '此前的定时同步授权已失效。',
     dingtalkDownloadLimit: '单文件下载上限（MiB）',
+    dingtalkPreserveFolders: '保留钉钉知识库的目录结构',
     dingtalkDownloadLimitHint: '请输入 1 至 256 的整数，默认 64 MiB。',
     scheduleDailyCustom: '每天固定时间（自选时刻）',
     scheduleDailyTime: '同步时刻',

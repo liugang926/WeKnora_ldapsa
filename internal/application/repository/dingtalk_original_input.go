@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/datasource/connector/dingtalk"
+	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/utils"
 	"gorm.io/gorm"
@@ -189,6 +190,11 @@ func (s *KnowledgeInputProvenanceStore) BindDingTalkOriginalArtifact(
 	extension := strings.ToLower(strings.TrimPrefix(filepath.Ext(safeName), "."))
 	if extension == "md" {
 		if item.ContentType != "text/markdown" {
+			return ctx, ErrKnowledgeInputChanged
+		}
+	} else if extension == adocmedia.Extension {
+		if item.ContentType != adocmedia.ContentType ||
+			!strings.EqualFold(meta["category"], "ALIDOC") || !strings.EqualFold(meta["extension"], "adoc") {
 			return ctx, ErrKnowledgeInputChanged
 		}
 	} else if dingtalk.BinarySyncContentType(extension) == "" ||

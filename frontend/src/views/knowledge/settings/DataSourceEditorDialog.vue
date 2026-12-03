@@ -244,6 +244,16 @@ const dingtalkIncludeUploadedFiles = computed({
   },
 })
 
+const dingtalkPreserveFolders = computed({
+  get: () => {
+    const value = form.value.config.settings?.preserve_folder_structure
+    return value === true || (typeof value === 'string' && ['true', '1', 'yes', 'on'].includes(value.trim().toLowerCase()))
+  },
+  set: (on: boolean) => {
+    form.value.config.settings = { ...form.value.config.settings, preserve_folder_structure: on }
+  },
+})
+
 // Read the default without adding a key to legacy sources' signed settings.
 const dingtalkDownloadMiB = computed({
   get: () => form.value.config.settings?.max_download_mib ?? 64,
@@ -2546,6 +2556,11 @@ const drawerConfirmText = computed(() => {
           </t-checkbox>
         </div>
         <p class="form-desc">{{ t('datasource.dingtalkIncludeUploadedFilesHint') }}</p>
+        <div class="form-item form-item--flat">
+          <t-checkbox v-model="dingtalkPreserveFolders">
+            {{ t('datasource.dingtalkPreserveFolders') }}
+          </t-checkbox>
+        </div>
         <div class="form-item form-item--flat">
           <label>
             {{ t('datasource.dingtalkDownloadLimit') }}
