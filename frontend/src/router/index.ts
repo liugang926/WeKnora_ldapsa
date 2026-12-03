@@ -66,6 +66,12 @@ const router = createRouter({
       component: () => import("../views/auth/Login.vue"),
       meta: { requiresAuth: false, requiresInit: false }
     },
+    {
+      path: '/dingtalk/media-callback',
+      name: 'dingTalkMediaCallback',
+      component: () => import('../views/knowledge/settings/DingTalkMediaCallback.vue'),
+      meta: { requiresAuth: true, requiresInit: true }
+    },
     // Embed chat is a separate entry (embed.html + embed-main.ts), not this SPA.
     {
       path: "/register",

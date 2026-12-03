@@ -19,6 +19,7 @@ import {
 } from '@/api/datasource'
 import SettingDrawer from '@/components/settings/SettingDrawer.vue'
 import DingTalkScheduleAuthorization from './DingTalkScheduleAuthorization.vue'
+import DingTalkMediaAuthorization from './DingTalkMediaAuthorization.vue'
 import DataSourceTypeIcon from './DataSourceTypeIcon.vue'
 import { getDatasourceIconUrl } from './datasourceIcons'
 
@@ -640,6 +641,7 @@ const dailyCustomTime = ref('01:00')
 // Keep the explicit choice: the 24-hour preset and custom 02:00 share a cron.
 const scheduleSelection = ref('0 0 */6 * * *')
 const authorizeSchedule = ref(false)
+const mediaAuthorizationPending = ref(false)
 function dingTalkScope(resourceIds: string[], settings: Record<string, unknown>) {
   // Match the backend's unordered resource IDs and JSON object keys.
   return JSON.stringify([[...resourceIds].sort(), settings], (_, value) =>
@@ -852,8 +854,6 @@ const connectorDefs = computed<ConnectorDef[]>(() => ([
       { key: 'client_id', labelKey: 'datasource.field.clientId', placeholder: 'dingxxxxxxxx' },
       { key: 'client_secret', labelKey: 'datasource.field.clientSecret', placeholder: '', secret: true },
       { key: 'operator_id', labelKey: 'datasource.field.operatorId', placeholder: '', hintKey: 'datasource.field.operatorIdHint' },
-      { key: 'official_doc_media_token', labelKey: 'datasource.field.officialDocMediaToken', placeholder: '',
-        optional: true, secret: true, hintKey: 'datasource.field.officialDocMediaTokenHint' },
     ],
   },
   {
@@ -1671,6 +1671,7 @@ function handleClose() {
 }
 
 async function handleDrawerConfirm() {
+  if (mediaAuthorizationPending.value) return
   if (step.value === 1 || step.value === 2) {
     await nextStep()
   } else if (step.value === 3) {
@@ -1826,7 +1827,7 @@ const drawerConfirmText = computed(() => {
     :class="[form.type ? `datasource-editor-drawer datasource-editor-drawer--${form.type}` : 'datasource-editor-drawer', { 'ds-fixed-step': step === 2 && !isGitLabConnector(form.type) }]"
     :hide-footer="step === 0"
     :confirm-text="drawerConfirmText"
-    :confirm-loading="submitting || (step === 1 && testing)"
+    :confirm-loading="submitting || mediaAuthorizationPending || (step === 1 && testing)"
     storage-key="setting-drawer:width:datasource-editor"
     width="640px"
     @confirm="handleDrawerConfirm"
@@ -2170,6 +2171,20 @@ const drawerConfirmText = computed(() => {
         </template>
       </section>
     </template>
+
+    <section
+      v-if="visible && form.type === 'dingtalk' && ((isEdit && step === 1) || (!isEdit && step === 3))"
+      class="setting-drawer__section"
+    >
+      <h4 class="setting-drawer__section-title">{{ t('datasource.mediaGrant.title') }}</h4>
+      <DingTalkMediaAuthorization
+        v-if="tempDsId && (!isEdit || (dataSource?.id === tempDsId && credentialsConfigured && !replaceCredentialsMode && !pendingRemoveCredentials))"
+        :key="tempDsId"
+        :source-id="tempDsId"
+        @pending="mediaAuthorizationPending = $event"
+      />
+      <p v-else class="form-desc">{{ t('datasource.mediaGrant.saveCredentials') }}</p>
+    </section>
 
     <section v-if="step === 1 && form.type === 'nextcloud_native_webdav'" class="setting-drawer__section">
       <div class="form-item">
