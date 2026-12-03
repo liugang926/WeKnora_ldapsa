@@ -56,6 +56,7 @@ func TestNativeDocumentImagesRoundTrip(t *testing.T) {
 		rawJSON(`{"blockType":"paragraph","children":[{"elementType":"text","text":"before"},{"elementType":"image","properties":{"resourceId":"id","src":"https://example.invalid/a?signature=secret"}},{"elementType":"text","text":"after"}]}`),
 		rawJSON(`{"blockType":"table","table":{"cells":[["A","B"],[{"children":[{"elementType":"text","text":"left|"},{"elementType":"image","properties":{"resourceId":"id"}},{"elementType":"text","text":"right"}]},"last"]]}}`),
 		rawJSON(`{"blockType":"image","image":{"resourceId":"id"}}`),
+		rawJSON(`{"blockType":"attachment","attachment":{"name":"instructions.mp4","url":"https://alidocs.dingtalk.com/i/nodes/doc?iframeQuery=anchorId%3Dclip01"}}`),
 	}
 	var previous []byte
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -83,6 +84,7 @@ func TestNativeDocumentImagesRoundTrip(t *testing.T) {
 		link := "![image](" + assets[0].ServingURL + ")"
 		require.Equal(t, 3, strings.Count(md, link))
 		require.Contains(t, md, "before"+link+"after")
+		require.Contains(t, md, "Attachment: instructions.mp4 · [在钉钉查看视频附件](https://alidocs.dingtalk.com/i/nodes/doc?iframeQuery=anchorId%3Dclip01)")
 		require.Contains(t, md, `| left\|`+link+"right | last |")
 	}
 }
