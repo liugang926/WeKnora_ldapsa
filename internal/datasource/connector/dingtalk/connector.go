@@ -1435,12 +1435,7 @@ func readDocument(
 		if err != nil {
 			return types.FetchedItem{}, err
 		}
-		rendered := renderDocument(document.title(), blocks)
-		// The renderer stays context-free; the warning is emitted here, where
-		// both the request context and the node identity are known. Uploaded
-		// files take the default branch and have no rendering step to lose.
-		warnUnknownBlockTypes(ctx, document, rendered)
-		return fetchedDocument(sourceResourceID, workspaceID, document, rendered, folders), nil
+		return renderFetchedADOC(ctx, api, sourceResourceID, workspaceID, document, folders, blocks)
 	default:
 		data, err := api.downloadDocument(ctx, document.ID)
 		if err != nil {

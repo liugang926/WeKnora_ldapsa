@@ -12,6 +12,8 @@ import (
 const maxRenderDepth = 32
 
 type block struct {
+	imageLocation
+	Image         imageLocation     `json:"image"`
 	BlockType     string            `json:"blockType"`
 	Paragraph     textBlock         `json:"paragraph"`
 	Heading       headingBlock      `json:"heading"`
@@ -72,6 +74,7 @@ type unknownBlock struct {
 }
 
 type inline struct {
+	imageLocation
 	ElementType string            `json:"elementType"`
 	Text        string            `json:"text"`
 	Bold        bool              `json:"bold"`
@@ -84,12 +87,21 @@ type inline struct {
 }
 
 type inlineProperties struct {
+	imageLocation
 	Code string `json:"code"`
-	Src  string `json:"src"`
 	Href string `json:"href"`
 }
 
 func renderDocument(title string, blocks []json.RawMessage) renderResult {
+	return renderDocumentWithImages(title, blocks, nil)
+}
+
+type renderState struct {
+	warnings map[string]struct{}
+	images   *nativeImages
+}
+
+func renderDocumentWithImages(title string, blocks []json.RawMessage, images *nativeImages) renderResult {
 	var builder strings.Builder
 	if title = strings.TrimSpace(title); title != "" {
 		title = strings.NewReplacer("\r", " ", "\n", " ").Replace(title)
@@ -98,17 +110,17 @@ func renderDocument(title string, blocks []json.RawMessage) renderResult {
 		builder.WriteString("\n\n")
 	}
 
-	unknown := make(map[string]struct{})
+	state := &renderState{warnings: make(map[string]struct{}), images: images}
 	for _, raw := range blocks {
-		renderBlock(&builder, raw, 0, unknown)
+		renderBlock(&builder, raw, 0, state)
 	}
 
 	markdown := strings.TrimSpace(builder.String())
 	if markdown != "" {
 		markdown += "\n"
 	}
-	unknownTypes := make([]string, 0, len(unknown))
-	for blockType := range unknown {
+	unknownTypes := make([]string, 0, len(state.warnings))
+	for blockType := range state.warnings {
 		unknownTypes = append(unknownTypes, blockType)
 	}
 	sort.Strings(unknownTypes)
@@ -119,29 +131,29 @@ func renderBlock(
 	builder *strings.Builder,
 	raw json.RawMessage,
 	depth int,
-	unknown map[string]struct{},
+	state *renderState,
 ) {
 	if depth > maxRenderDepth {
-		unknown["max_depth"] = struct{}{}
+		state.warnings["max_depth"] = struct{}{}
 		return
 	}
 
 	var value block
 	if err := json.Unmarshal(raw, &value); err != nil {
-		unknown["invalid_json"] = struct{}{}
+		state.warnings["invalid_json"] = struct{}{}
 		return
 	}
 
 	blockType := strings.ToLower(strings.TrimSpace(value.BlockType))
 	switch blockType {
 	case "paragraph":
-		text := renderInlines(value.Children, depth+1, unknown)
+		text := renderInlines(value.Children, depth+1, state)
 		if text == "" {
 			text = escapeText(value.Paragraph.Text)
 		}
 		writeParagraph(builder, text)
 	case "heading":
-		text := renderInlines(value.Children, depth+1, unknown)
+		text := renderInlines(value.Children, depth+1, state)
 		if text == "" {
 			text = escapeText(value.Heading.Text)
 		}
@@ -156,7 +168,7 @@ func renderBlock(
 		}
 		fmt.Fprintf(builder, "%s %s\n\n", strings.Repeat("#", level), text)
 	case "blockquote":
-		text := renderInlines(value.Children, depth+1, unknown)
+		text := renderInlines(value.Children, depth+1, state)
 		if text == "" {
 			text = escapeText(value.Blockquote.Text)
 		}
@@ -168,24 +180,30 @@ func renderBlock(
 		}
 		builder.WriteByte('\n')
 	case "orderedlist", "unorderedlist":
-		renderListBlock(builder, value, blockType, depth, 0, unknown)
+		renderListBlock(builder, value, blockType, depth, 0, state)
 	case "callout", "columns":
 		if len(value.Children) == 0 {
 			// The Blocks API only returns first-level blocks. A container with
 			// no inlined children is indistinguishable from an empty callout,
 			// so surface it instead of silently dropping nested body text.
-			unknown["nested_blocks_unavailable"] = struct{}{}
+			state.warnings["nested_blocks_unavailable"] = struct{}{}
 			return
 		}
-		renderChildBlocks(builder, value.Children, depth, unknown)
+		renderChildBlocks(builder, value.Children, depth, state)
 	case "table":
-		renderTable(builder, parseTableCells(value.Table.Cells))
+		renderTable(builder, state.parseTableCells(value.Table.Cells))
 	case "code":
-		renderCodeBlock(builder, value, depth, unknown)
+		renderCodeBlock(builder, value, depth, state)
+	case "image":
+		writeParagraph(builder, state.image(value.Image.or(value.imageLocation)))
 	case "attachment":
-		renderAttachmentBlock(builder, value, depth, unknown)
+		if state.images != nil && strings.HasPrefix(strings.ToLower(value.Attachment.Type), "image/") && value.Attachment.ResourceID != "" {
+			writeParagraph(builder, state.image(imageLocation{ResourceID: value.Attachment.ResourceID}))
+			return
+		}
+		renderAttachmentBlock(builder, value, depth, state)
 	case "":
-		unknown["missing_block_type"] = struct{}{}
+		state.warnings["missing_block_type"] = struct{}{}
 	default:
 		marker := blockType
 		if rawType := strings.TrimSpace(value.Unknown.RawType); rawType != "" {
@@ -195,7 +213,7 @@ func renderBlock(
 			// warning report.
 			marker = "unknown:" + rawType
 		}
-		unknown[marker] = struct{}{}
+		state.warnings[marker] = struct{}{}
 		// Some unmodelled blocks still carry their body text: the live `sdt`
 		// block is a table of contents and holds the whole thing. The type stays
 		// unknown — the marker above still reports it — but the text must not be
@@ -205,7 +223,7 @@ func renderBlock(
 		}
 		// Preserve useful content when DingTalk introduces a container block
 		// before the connector learns its presentation semantics.
-		renderChildBlocks(builder, value.Children, depth, unknown)
+		renderChildBlocks(builder, value.Children, depth, state)
 	}
 }
 
@@ -227,10 +245,10 @@ func renderListBlock(
 	blockType string,
 	depth int,
 	minLevel int,
-	unknown map[string]struct{},
+	state *renderState,
 ) {
 	if depth > maxRenderDepth {
-		unknown["max_depth"] = struct{}{}
+		state.warnings["max_depth"] = struct{}{}
 		return
 	}
 
@@ -277,17 +295,17 @@ func renderListBlock(
 				// A shape the API does not produce. The item text is already in
 				// the block's own field, so a second bullet would duplicate it;
 				// surface the shape instead of guessing which one is the item.
-				unknown["list_text_and_inline_children"] = struct{}{}
+				state.warnings["list_text_and_inline_children"] = struct{}{}
 				continue
 			}
-			pending.WriteString(renderInlines([]json.RawMessage{child}, depth+1, unknown))
+			pending.WriteString(renderInlines([]json.RawMessage{child}, depth+1, state))
 			continue
 		}
 		flush()
 		if childType == "orderedlist" || childType == "unorderedlist" {
 			var nested block
 			if err := json.Unmarshal(child, &nested); err != nil {
-				unknown["invalid_json"] = struct{}{}
+				state.warnings["invalid_json"] = struct{}{}
 				continue
 			}
 			// Outside the documented contract: the Blocks API returns lists
@@ -295,11 +313,11 @@ func renderListBlock(
 			// carried by list.level), so a list child that is itself a list
 			// should not appear. If one does, keep it below its parent rather
 			// than at the same indent, and never drop it.
-			renderListBlock(builder, nested, childType, depth+1, level+1, unknown)
+			renderListBlock(builder, nested, childType, depth+1, level+1, state)
 			continue
 		}
 		var item strings.Builder
-		renderBlock(&item, child, depth+1, unknown)
+		renderBlock(&item, child, depth+1, state)
 		if text := strings.TrimSpace(item.String()); text != "" {
 			writeListItem(builder, indent, marker, text)
 		}
@@ -358,20 +376,27 @@ func renderChildBlocks(
 	builder *strings.Builder,
 	children []json.RawMessage,
 	depth int,
-	unknown map[string]struct{},
+	state *renderState,
 ) {
 	for _, child := range children {
-		renderBlock(builder, child, depth+1, unknown)
+		var kind struct {
+			ElementType string `json:"elementType"`
+		}
+		if blockChildType(child) == "" && json.Unmarshal(child, &kind) == nil && strings.EqualFold(kind.ElementType, "image") {
+			writeParagraph(builder, renderInlines([]json.RawMessage{child}, depth+1, state))
+			continue
+		}
+		renderBlock(builder, child, depth+1, state)
 	}
 }
 
 func renderInlines(
 	children []json.RawMessage,
 	depth int,
-	unknown map[string]struct{},
+	state *renderState,
 ) string {
 	if depth > maxRenderDepth {
-		unknown["inline_max_depth"] = struct{}{}
+		state.warnings["inline_max_depth"] = struct{}{}
 		return ""
 	}
 
@@ -379,7 +404,7 @@ func renderInlines(
 	for _, raw := range children {
 		var value inline
 		if err := json.Unmarshal(raw, &value); err != nil {
-			unknown["invalid_inline_json"] = struct{}{}
+			state.warnings["invalid_inline_json"] = struct{}{}
 			continue
 		}
 
@@ -390,11 +415,9 @@ func renderInlines(
 		case "sticker":
 			builder.WriteString(escapeText(value.Properties.Code))
 		case "image":
-			if src, ok := safeURL(value.Properties.Src); ok {
-				fmt.Fprintf(&builder, "![image](%s)", src)
-			}
+			builder.WriteString(state.image(value.Properties.imageLocation.or(value.imageLocation)))
 		case "link":
-			label := renderInlines(value.Children, depth+1, unknown)
+			label := renderInlines(value.Children, depth+1, state)
 			href, ok := safeURL(value.Properties.Href)
 			if !ok {
 				builder.WriteString(label)
@@ -404,14 +427,14 @@ func renderInlines(
 				fmt.Fprintf(&builder, "[%s](%s)", label, href)
 			}
 		default:
-			unknown["inline_"+elementType] = struct{}{}
+			state.warnings["inline_"+elementType] = struct{}{}
 			// Inline types this renderer does not model can carry their text in
 			// children instead of in a text field (slot is documented that way),
 			// so falling back to children keeps the run from vanishing.
 			if text := escapeText(value.Text); text != "" {
 				builder.WriteString(text)
 			} else {
-				builder.WriteString(renderInlines(value.Children, depth+1, unknown))
+				builder.WriteString(renderInlines(value.Children, depth+1, state))
 			}
 		}
 	}
@@ -476,13 +499,13 @@ func renderCodeBlock(
 	builder *strings.Builder,
 	value block,
 	depth int,
-	unknown map[string]struct{},
+	state *renderState,
 ) {
 	if strings.TrimSpace(value.Code.Text) == "" {
-		unknown["code"] = struct{}{}
+		state.warnings["code"] = struct{}{}
 		// The documented shape carries no children, but a payload outside the
 		// contract must not lose them.
-		renderChildBlocks(builder, value.Children, depth, unknown)
+		renderChildBlocks(builder, value.Children, depth, state)
 		return
 	}
 	if title := oneLine(value.Code.Title); title != "" {
@@ -534,12 +557,12 @@ func renderAttachmentBlock(
 	builder *strings.Builder,
 	value block,
 	depth int,
-	unknown map[string]struct{},
+	state *renderState,
 ) {
 	name := oneLine(value.Attachment.Name)
 	if name == "" {
-		unknown["attachment"] = struct{}{}
-		renderChildBlocks(builder, value.Children, depth, unknown)
+		state.warnings["attachment"] = struct{}{}
+		renderChildBlocks(builder, value.Children, depth, state)
 		return
 	}
 	line := "Attachment: " + escapeText(name)
@@ -600,9 +623,7 @@ func renderTable(builder *strings.Builder, rows [][]string) {
 
 func normalizeRow(row []string, columns int) []string {
 	normalized := make([]string, columns)
-	for index := 0; index < len(row) && index < columns; index++ {
-		normalized[index] = escapeTableCell(row[index])
-	}
+	copy(normalized, row)
 	return normalized
 }
 
@@ -681,12 +702,17 @@ func (f *flexibleInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func parseTableCells(raw json.RawMessage) [][]string {
+func (state *renderState) parseTableCells(raw json.RawMessage) [][]string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
 	}
 	var rows [][]string
 	if err := json.Unmarshal(raw, &rows); err == nil {
+		for _, row := range rows {
+			for i, cell := range row {
+				row[i] = escapeTableCell(cell)
+			}
+		}
 		return rows
 	}
 	var generic [][]any
@@ -697,35 +723,66 @@ func parseTableCells(raw json.RawMessage) [][]string {
 	for i, row := range generic {
 		out[i] = make([]string, len(row))
 		for j, cell := range row {
-			out[i][j] = tableCellText(cell)
+			out[i][j], _ = state.tableCellText(cell, 0)
 		}
 	}
 	return out
 }
 
-func tableCellText(cell any) string {
+// Table cells sometimes carry a flattened text fallback in addition to the
+// original child runs. Preserve the child order when a picture is present.
+func (state *renderState) tableCellText(cell any, depth int) (string, bool) {
+	if depth > maxRenderDepth {
+		state.warnings["max_depth"] = struct{}{}
+		return "", false
+	}
 	switch value := cell.(type) {
-	case nil:
-		return ""
 	case string:
-		return value
+		return escapeTableCell(value), false
 	case float64:
-		return strconv.FormatFloat(value, 'f', -1, 64)
+		return strconv.FormatFloat(value, 'f', -1, 64), false
 	case bool:
-		return strconv.FormatBool(value)
+		return strconv.FormatBool(value), false
 	case map[string]any:
-		if text, ok := value["text"].(string); ok && strings.TrimSpace(text) != "" {
-			return text
-		}
-		if children, ok := value["children"].([]any); ok {
-			var builder strings.Builder
-			for _, child := range children {
-				builder.WriteString(tableCellText(child))
+		if value["elementType"] == "image" || value["blockType"] == "image" {
+			var media struct {
+				imageLocation
+				Properties imageLocation
+				Image      imageLocation
 			}
-			return builder.String()
+			raw, _ := json.Marshal(value)
+			if json.Unmarshal(raw, &media) != nil {
+				state.warnings["invalid_table_image"] = struct{}{}
+				return "", false
+			}
+			loc := media.Properties.or(media.imageLocation)
+			if value["blockType"] == "image" {
+				loc = media.Image.or(media.imageLocation)
+			}
+			rendered := state.image(loc)
+			return rendered, rendered != ""
 		}
-		return ""
+		children, _ := value["children"].([]any)
+		var runs strings.Builder
+		hasPicture := false
+		hasText := false
+		for _, child := range children {
+			text, picture := state.tableCellText(child, depth+1)
+			runs.WriteString(text)
+			hasPicture = hasPicture || picture
+			hasText = hasText || (!picture && text != "")
+		}
+		fallback, _ := value["text"].(string)
+		if strings.TrimSpace(fallback) != "" {
+			if !hasPicture {
+				return escapeTableCell(fallback), false
+			}
+			if !hasText {
+				return escapeTableCell(fallback) + runs.String(), true
+			}
+		}
+		return runs.String(), hasPicture
 	default:
-		return ""
+		return "", false
 	}
 }

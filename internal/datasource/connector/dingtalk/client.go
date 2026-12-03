@@ -200,6 +200,7 @@ func (n node) modifiedAt() time.Time {
 }
 
 type dingTalkAPI interface {
+	nativeImageReader(context.Context, string) *nativeImages
 	listWorkspaces(context.Context) ([]workspace, error)
 	listNodes(context.Context, string) ([]node, error)
 	listNodesPage(ctx context.Context, parentNodeID, pageToken string) ([]node, string, error)

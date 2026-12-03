@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/types"
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -18,7 +19,7 @@ import (
 
 // simpleFormats lists file extensions that Go can handle without the Python service.
 var simpleFormats = map[string]bool{
-	"md": true, "markdown": true,
+	"md": true, "markdown": true, adocmedia.Extension: true,
 	"txt": true, "text": true,
 	"csv":  true,
 	"json": true,
@@ -59,6 +60,8 @@ func (b *SimpleFormatReader) Read(ctx context.Context, req *types.ReadRequest) (
 	}
 
 	switch {
+	case ft == adocmedia.Extension:
+		return adocmedia.Decode(req.FileContent)
 	case ft == "md" || ft == "markdown":
 		return &types.ReadResult{MarkdownContent: string(decodeText(req.FileContent))}, nil
 	case ft == "txt" || ft == "text":
