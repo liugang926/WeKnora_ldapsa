@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
@@ -15,6 +16,12 @@ import (
 
 // ErrDingTalkPublicationConflict requires a fresh publication fetch.
 var ErrDingTalkPublicationConflict = errors.New("DingTalk publication changed; refetch required")
+
+// ErrDingTalkMediaIncomplete protects the previously published complete document.
+var ErrDingTalkMediaIncomplete = errors.New("DingTalk document images incomplete; kept previous publication")
+
+// ErrDingTalkMediaAuthorization indicates incomplete publication caused by missing media access.
+var ErrDingTalkMediaAuthorization = errors.New("DingTalk media authorization required; kept previous publication")
 
 type (
 	dingTalkPublicationKey      struct{}
@@ -162,7 +169,12 @@ func (s *KnowledgeInputProvenanceStore) PublishDingTalkOriginal(
 		var oldKnowledge types.Knowledge
 		if found && !old.Tombstone {
 			if artifact.Metadata[adocmedia.IncompleteMetadata] == "true" && old.ItemDigest != artifact.Fact.ItemDigest {
-				return errors.New("DingTalk document images incomplete; kept previous publication")
+				for _, warning := range strings.Split(artifact.Metadata["unknown_block_types"], ",") {
+					if warning == "image_authorized_reader_required" {
+						return ErrDingTalkMediaAuthorization
+					}
+				}
+				return ErrDingTalkMediaIncomplete
 			}
 			if err := tx.Where("id = ? AND tenant_id = ? AND knowledge_base_id = ?",
 				old.KnowledgeID,

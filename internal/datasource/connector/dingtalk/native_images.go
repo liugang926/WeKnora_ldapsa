@@ -46,7 +46,8 @@ func (loc imageLocation) address() string {
 	return ""
 }
 
-var errNativeMediaAuthorization = errors.New("native image requires an authorized media reader")
+// ErrNativeMediaAuthorization indicates that the source needs a DingTalk media grant.
+var ErrNativeMediaAuthorization = errors.New("native image requires an authorized media reader")
 
 type nativeImages struct {
 	occurrences int
@@ -162,9 +163,18 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 			address = result.Result.DownloadURL
 		}
 		if loc.ResourceID == "" && strings.HasPrefix(address, "/core/api/resources/img/") {
+			if provider, ok := ctx.Value(mediaTokenProviderKey{}).(func(context.Context) (string, error)); ok {
+				token, err := provider(ctx)
+				if err != nil {
+					return nil, err
+				}
+				if token != "" && (official == nil || token != official.token) {
+					official = newOfficialMedia(docID, token)
+				}
+			}
 			resolved, err := official.resolve(ctx, address)
 			if err != nil {
-				return nil, fmt.Errorf("%w: %v", errNativeMediaAuthorization, err)
+				return nil, err
 			}
 			address = resolved
 		}
@@ -220,7 +230,7 @@ func renderFetchedADOC(
 		rendered = renderDocumentWithImages(doc.title(), blocks, &nativeImages{omit: true}, doc.ID)
 		rendered.UnknownTypes = append(rendered.UnknownTypes, "image_import_incomplete")
 		reason := "image_import_incomplete"
-		if errors.Is(n.err, errNativeMediaAuthorization) {
+		if errors.Is(n.err, ErrNativeMediaAuthorization) {
 			reason = "image_authorized_reader_required"
 			rendered.UnknownTypes = append(rendered.UnknownTypes, reason)
 		}
