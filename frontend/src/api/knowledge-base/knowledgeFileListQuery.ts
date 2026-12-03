@@ -4,6 +4,7 @@ export function buildListKnowledgeFilesQuery(params: ListKnowledgeFilesParams): 
   const query = new URLSearchParams();
   query.append('page', String(params.page));
   query.append('page_size', String(params.page_size));
+  if (params.has_dingtalk_videos) query.append('has_dingtalk_videos', 'true');
   if (params.tag_ids) query.append('tag_ids', params.tag_ids);
   if (params.keyword) query.append('keyword', params.keyword);
   if (params.file_type) query.append('file_type', params.file_type);

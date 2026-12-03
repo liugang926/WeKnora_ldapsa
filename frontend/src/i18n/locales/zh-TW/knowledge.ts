@@ -579,6 +579,9 @@ export default {
       viewTabs: '知識庫檢視',
       gallery: {
         title: '畫廊',
+        videos: '影片',
+        emptyVideos: '暫無影片',
+        videoUnavailable: '無法載入影片，請重試或檢查來源文件。',
         allImages: '全部圖片',
         count: '共 {count} 張',
         countFiltered: '篩選出 {count} 張',

@@ -1086,6 +1086,9 @@ export default {
       viewTabs: 'ナレッジベースのビュー',
       gallery: {
         title: 'ギャラリー',
+        videos: '動画',
+        emptyVideos: '動画はありません',
+        videoUnavailable: '動画を取得できません。再試行するか、元の文書を確認してください。',
         allImages: 'すべての画像',
         count: '{count} 枚',
         countFiltered: '{count} 枚が該当',

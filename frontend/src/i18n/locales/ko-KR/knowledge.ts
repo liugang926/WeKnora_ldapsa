@@ -579,6 +579,9 @@ export default {
       viewTabs: '지식베이스 보기',
       gallery: {
         title: '갤러리',
+        videos: '동영상',
+        emptyVideos: '동영상이 없습니다',
+        videoUnavailable: '동영상을 열 수 없습니다. 다시 시도하거나 원본 문서를 확인하세요.',
         allImages: '모든 이미지',
         count: '{count}장',
         countFiltered: '{count}장 일치',

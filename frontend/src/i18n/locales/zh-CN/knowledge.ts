@@ -579,6 +579,9 @@ export default {
       viewTabs: '知识库视图',
       gallery: {
         title: '画廊',
+        videos: '视频',
+        emptyVideos: '暂无视频',
+        videoUnavailable: '无法加载视频，请重试或检查来源文档。',
         allImages: '全部图片',
         count: '共 {count} 张',
         countFiltered: '筛选出 {count} 张',

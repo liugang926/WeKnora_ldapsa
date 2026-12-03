@@ -566,6 +566,7 @@ export type KnowledgeListSortField = 'updated_at' | 'created_at' | 'file_name';
 export type KnowledgeListSortOrder = 'asc' | 'desc';
 
 export interface ListKnowledgeFilesParams {
+  has_dingtalk_videos?: boolean;
   page: number;
   page_size: number;
   tag_ids?: string;

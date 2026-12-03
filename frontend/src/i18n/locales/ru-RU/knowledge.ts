@@ -579,6 +579,9 @@ export default {
       viewTabs: 'Представления базы знаний',
       gallery: {
         title: 'Галерея',
+        videos: 'Видео',
+        emptyVideos: 'Видео пока нет',
+        videoUnavailable: 'Видео недоступно. Повторите попытку или проверьте исходный документ.',
         allImages: 'Все изображения',
         count: 'Изображений: {count}',
         countFiltered: 'Найдено: {count}',

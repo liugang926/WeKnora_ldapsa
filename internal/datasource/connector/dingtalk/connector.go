@@ -1017,6 +1017,20 @@ func (c *Connector) sync(
 				newRevisions[document.ID] = ""
 				emptyUploads++
 			} else {
+				if item.Metadata[videoManifestKey] != "" {
+					ref := scope.Reference
+					if scope.Document == nil {
+						for _, parent := range scanned.parentIDs {
+							ref = ref.child(parent)
+						}
+						ref = ref.child(document.ID)
+					}
+					path, err := encodeResourceReference(ref)
+					if err != nil {
+						return nil, nil, err
+					}
+					item.Metadata[videoPathKey] = path
+				}
 				sealFetchedArtifact(ctx, &item, scope, document, configDigest)
 				newRevisions[document.ID] = revision
 				// Text-only fallbacks must be revisited even if the source does not change.
@@ -1242,7 +1256,8 @@ type scannedDocument struct {
 	node
 	// folders holds the folder titles between the scan root and the document,
 	// root-first. A document sitting directly in the scan root has none.
-	folders []string
+	folders   []string
+	parentIDs []string
 }
 
 // appendFolder returns parent plus one folder title. The result is always a
@@ -1290,6 +1305,7 @@ func scanWorkspace(
 	// and that node, root-first. Only nodes the walk descends through get an
 	// entry; the scan root itself has none.
 	foldersByParent := map[string][]string{rootNodeID: nil}
+	idsByParent := map[string][]string{rootNodeID: nil}
 	var documents []scannedDocument
 	var skipped []node
 
@@ -1325,8 +1341,9 @@ func scanWorkspace(
 			switch {
 			case child.isIngestible(settings):
 				documents = append(documents, scannedDocument{
-					node:    child,
-					folders: foldersByParent[parentID],
+					node:      child,
+					folders:   foldersByParent[parentID],
+					parentIDs: idsByParent[parentID],
 				})
 			case child.isFolder():
 				// Containers hold no content of their own, so they are never
@@ -1335,6 +1352,7 @@ func scanWorkspace(
 				skipped = append(skipped, child)
 			}
 			if child.isFolder() || child.HasChildren {
+				idsByParent[child.ID] = appendFolder(idsByParent[parentID], child.ID)
 				foldersByParent[child.ID] = appendFolder(foldersByParent[parentID], child.title())
 				queue = append(queue, child.ID)
 			}
@@ -1360,6 +1378,7 @@ func cloneRevisions(revisions map[string]string) map[string]string {
 type renderResult struct {
 	Markdown     string
 	UnknownTypes []string
+	videos       []videoAttachment
 }
 
 // unknownBlockTypes identifies a document whose Blocks payload contains types
@@ -1552,6 +1571,10 @@ func fetchedDocument(
 	folders []string,
 ) types.FetchedItem {
 	metadata := documentMetadata(workspaceID, document)
+	if len(rendered.videos) > 0 {
+		data, _ := json.Marshal(rendered.videos)
+		metadata[videoManifestKey] = string(data)
+	}
 	if len(rendered.UnknownTypes) > 0 {
 		metadata["unknown_block_types"] = strings.Join(rendered.UnknownTypes, ",")
 	}
