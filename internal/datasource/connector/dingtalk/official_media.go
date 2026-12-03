@@ -176,7 +176,7 @@ func (m *officialMedia) call(ctx context.Context, name string, args map[string]a
 	if err != nil {
 		return nil, errors.New("official document media gateway unavailable")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("official document media gateway rejected request (HTTP %d)", resp.StatusCode)
 	}

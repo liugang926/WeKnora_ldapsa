@@ -73,8 +73,10 @@ func TestOfficialMediaBindsSourceAndNode(t *testing.T) {
 func TestOfficialMediaRejectsAmbiguousAndMissingResource(t *testing.T) {
 	const src = "/core/api/resources/img/protected"
 	refs := map[string]string{}
-	for _, id := range []string{"", "550e8400-e29b-41d4-a716-446655440000",
-		"550e8400-e29b-41d4-a716-446655440001", "550e8400-e29b-41d4-a716-446655440000"} {
+	for _, id := range []string{
+		"", "550e8400-e29b-41d4-a716-446655440000",
+		"550e8400-e29b-41d4-a716-446655440001", "550e8400-e29b-41d4-a716-446655440000",
+	} {
 		if err := collectOfficialMedia(map[string]any{"src": src, "resourceId": id}, refs); err != nil {
 			t.Fatal(err)
 		}

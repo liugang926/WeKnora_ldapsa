@@ -30,7 +30,8 @@ func TestNativeElementArraysPreserveOrder(t *testing.T) {
 
 func TestNativeRelativeImageDegradesWithCount(t *testing.T) {
 	const pic = `{"elementType":"image","image":{"src":"/core/api/resources/img/test-only"}}`
-	raw := `{"blockType":"paragraph","paragraph":{"text":"left\uFFFCmid\uFFFCright","elements":[` + pic + "," + pic + `]}}`
+	raw := `{"blockType":"paragraph","paragraph":{"text":"left\uFFFCmid\uFFFCright","elements":[` +
+		pic + "," + pic + `]}}`
 	api := documentImagesAPI{get: (&client{}).nativeImageReader(context.Background(), "doc").fetch}
 	item, err := renderFetchedADOC(context.Background(), api, "scope", "space", node{ID: "doc"}, nil,
 		[]json.RawMessage{rawJSON(raw)})
