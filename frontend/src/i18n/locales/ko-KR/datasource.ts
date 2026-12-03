@@ -677,6 +677,7 @@ export default {
     dingTalkGrantUnavailable: '현재 일정의 승인 상태를 불러오지 못했습니다.',
     dingTalkGrantRevoked: '이전 일정 승인이 더 이상 유효하지 않습니다.',
     dingtalkDownloadLimit: '파일당 다운로드 한도(MiB)',
+    dingtalkPreserveFolders: 'DingTalk 지식 베이스의 폴더 구조 유지',
     dingtalkDownloadLimitHint: '1~256의 정수를 입력하세요. 기본값은 64 MiB입니다.',
     scheduleDailyCustom: '매일 고정 시간(사용자 지정)',
     scheduleDailyTime: '시간',

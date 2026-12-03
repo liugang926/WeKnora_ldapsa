@@ -414,6 +414,7 @@ export default {
     dingTalkGrantRevoked: '以前のスケジュール承認は無効になっています。',
     connectorUnavailable: 'このサーバーでは、このデータソース拡張機能が有効になっていません。',
     dingtalkDownloadLimit: 'ファイルごとのダウンロード上限（MiB）',
+    dingtalkPreserveFolders: 'DingTalk ナレッジベースのフォルダー構成を保持する',
     dingtalkDownloadLimitHint: '1〜256 の整数を入力してください。既定値は 64 MiB です。',
     scheduleDailyCustom: '毎日固定時刻（カスタム）',
     scheduleDailyTime: '時刻',

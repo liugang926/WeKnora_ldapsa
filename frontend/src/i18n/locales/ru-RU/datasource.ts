@@ -677,6 +677,7 @@ export default {
     dingTalkGrantUnavailable: 'Не удалось получить текущий статус авторизации расписания.',
     dingTalkGrantRevoked: 'Предыдущая авторизация расписания больше не действует.',
     dingtalkDownloadLimit: 'Ограничение на скачивание одного файла (МиБ)',
+    dingtalkPreserveFolders: 'Сохранять структуру папок базы знаний DingTalk',
     dingtalkDownloadLimitHint: 'Введите целое число от 1 до 256. По умолчанию — 64 МиБ.',
     scheduleDailyCustom: 'Ежедневно в заданное время',
     scheduleDailyTime: 'Время',

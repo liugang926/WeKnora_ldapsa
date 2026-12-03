@@ -589,6 +589,7 @@ export default {
   },
   datasource: {
     dingtalkDownloadLimit: '單一檔案下載上限（MiB）',
+    dingtalkPreserveFolders: '保留釘釘知識庫的目錄結構',
     dingtalkDownloadLimitHint: '請輸入 1 至 256 的整數，預設為 64 MiB。',
     connectorUnavailable: '目前伺服器未啟用此資料來源擴充功能。',
     "actions": "更多操作",
