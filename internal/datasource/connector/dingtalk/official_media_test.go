@@ -17,7 +17,7 @@ func (f officialTestTransport) RoundTrip(r *http.Request) (*http.Response, error
 
 func TestOfficialMediaBindsSourceAndNode(t *testing.T) {
 	const src = "/core/api/resources/img/test"
-	const id = "550e8400-e29b-41d4-a716-446655440000"
+	const id = "resource-1"
 	m := newOfficialMedia("permitted-node", "dedicated-test-token")
 	calls := 0
 	m.http.Transport = officialTestTransport(func(req *http.Request) (*http.Response, error) {
@@ -40,15 +40,15 @@ func TestOfficialMediaBindsSourceAndNode(t *testing.T) {
 		var payload string
 		switch rpc.Params.Name {
 		case "list_document_blocks":
-			if args["format"] != "element" {
+			if args["format"] != "element" || len(args) != 2 {
 				t.Fatal("expected element format")
 			}
-			payload = `{"blocks":[{"element":{"image":{"src":"` + src + `","resourceId":"` + id + `"}}}],"hasMore":false}`
+			payload = `{"result":{"elements":[{"element":{"image":{"src":"` + src + `","resourceId":"` + id + `"}}}]}}`
 		case "download_doc_attachment":
 			if args["resourceId"] != id {
 				t.Fatal("unbound attachment")
 			}
-			payload = `{"downloadUrl":"https://media.example.test/image.png"}`
+			payload = `{"attachment":{"result":{"downloadUrl":"https://media.example.test/image.png"}}}`
 		default:
 			t.Fatal("unexpected call")
 		}
@@ -75,7 +75,7 @@ func TestOfficialMediaRejectsAmbiguousAndMissingResource(t *testing.T) {
 	refs := map[string]string{}
 	for _, id := range []string{"", "550e8400-e29b-41d4-a716-446655440000",
 		"550e8400-e29b-41d4-a716-446655440001", "550e8400-e29b-41d4-a716-446655440000"} {
-		if err := collectOfficialMedia(map[string]any{"src": src, "resourceId": id}, refs, 0); err != nil {
+		if err := collectOfficialMedia(map[string]any{"src": src, "resourceId": id}, refs); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,5 +116,24 @@ func TestOfficialMediaCredentialsArePerSource(t *testing.T) {
 	if first.creds != second.creds || first.officialMediaToken != "per-source-test-token" ||
 		second.officialMediaToken != "" {
 		t.Fatal("the document MCP authorization must be stored separately from the shared application token")
+	}
+}
+
+func TestOfficialMediaRejectsForeignNodeAndStorageHeaders(t *testing.T) {
+	const src = "/core/api/resources/img/test"
+	for _, payload := range []string{
+		`{"nodeId":"foreign","result":{"downloadUrl":"https://example.com/a"}}`,
+		`{"headers":{"x-storage":"unused"},"data":{"downloadUrl":"https://example.com/a"}}`,
+		`{"data":{"result":{"headers":["required"],"downloadUrl":"https://example.com/a"}}}`,
+	} {
+		m := newOfficialMedia("permitted", "test-token")
+		m.refs = map[string]string{src: "resource-1"}
+		m.http.Transport = officialTestTransport(func(_ *http.Request) (*http.Response, error) {
+			wire := `{"jsonrpc":"2.0","id":3,"result":{"structuredContent":` + payload + "}}"
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(wire))}, nil
+		})
+		if got, err := m.resolve(context.Background(), src); err == nil || got != "" {
+			t.Fatal("unsafe storage response accepted")
+		}
 	}
 }

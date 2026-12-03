@@ -10,8 +10,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // Domestic document MCP product endpoint published in the official DWS
@@ -61,77 +59,95 @@ func (m *officialMedia) resolve(ctx context.Context, src string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if headers, ok := data["headers"].(map[string]any); ok && len(headers) != 0 {
-		return "", errors.New("official document media requires unsupported storage headers")
-	}
-	for _, key := range []string{"downloadUrl", "resourceUrl", "imageUrl", "url"} {
-		raw, _ := data[key].(string)
-		u, err := url.Parse(raw)
-		if err == nil && u.Scheme == "https" && u.User == nil && u.Hostname() != "" {
-			return raw, nil
+	var address string
+	err = walkOfficialMedia(data, m.nodeID, 0, func(record map[string]any) error {
+		if h := record["headers"]; h != nil {
+			if headers, ok := h.(map[string]any); !ok || len(headers) != 0 {
+				return errors.New("official document media requires unsupported storage headers")
+			}
 		}
+		for _, key := range []string{"downloadUrl", "resourceUrl", "imageUrl", "url"} {
+			raw, _ := record[key].(string)
+			if raw == "" {
+				continue
+			}
+			u, err := url.Parse(raw)
+			if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" {
+				return errors.New("invalid official document media download URL")
+			}
+			if address != "" && address != raw {
+				return errors.New("ambiguous official document media download URL")
+			}
+			address = raw
+			break
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
 	}
-	return "", errors.New("official document media did not return a secure download URL")
+	if address == "" {
+		return "", errors.New("official document media did not return a secure download URL")
+	}
+	return address, nil
 }
 
 func (m *officialMedia) index(ctx context.Context) (map[string]string, error) {
-	const pageSize = 50
-	refs := make(map[string]string)
-	for start := 0; start < 5000; start += pageSize {
-		data, err := m.call(ctx, "list_document_blocks", map[string]any{
-			"nodeId": m.nodeID, "format": "element", "startIndex": start, "endIndex": start + pageSize - 1,
-		})
-		if err != nil {
-			return nil, err
-		}
-		blocks, ok := data["blocks"].([]any)
-		if !ok {
-			return nil, errors.New("official document media response has no block list")
-		}
-		if err := collectOfficialMedia(blocks, refs, 0); err != nil {
-			return nil, err
-		}
-		if more, known := data["hasMore"].(bool); known {
-			if !more {
-				return refs, nil
-			}
-			if len(blocks) != pageSize {
-				return nil, errors.New("inconsistent official document media pagination")
-			}
-		} else if len(blocks) < pageSize {
-			return refs, nil
-		}
+	// DWS media-list requests the native element tree in one tools/call.
+	data, err := m.call(ctx, "list_document_blocks", map[string]any{"nodeId": m.nodeID, "format": "element"})
+	if err != nil {
+		return nil, err
 	}
-	return nil, errors.New("official document media exceeds block limit")
+	refs := make(map[string]string)
+	err = walkOfficialMedia(data, m.nodeID, 0, func(record map[string]any) error {
+		return collectOfficialMedia(record, refs)
+	})
+	return refs, err
 }
 
-func collectOfficialMedia(value any, refs map[string]string, depth int) error {
-	if depth > 64 || len(refs) > 5000 {
-		return errors.New("official document media index exceeds limit")
+func collectOfficialMedia(record map[string]any, refs map[string]string) error {
+	id, _ := record["resourceId"].(string)
+	if strings.TrimSpace(id) == "" || len(id) > 4096 {
+		return nil
+	}
+	for _, key := range []string{"src", "resourceUrl", "imageUrl", "downloadUrl"} {
+		src, _ := record[key].(string)
+		if !strings.HasPrefix(src, "/core/api/resources/img/") {
+			continue
+		}
+		if previous, seen := refs[src]; seen && previous != id {
+			refs[src] = "" // permanent ambiguity for this fetch
+		} else {
+			refs[src] = id
+		}
+		if len(refs) > 5000 {
+			return errors.New("official document media index exceeds limit")
+		}
+	}
+	return nil
+}
+
+// Keep the complete response tree so a wrapper's node or required headers cannot be discarded.
+func walkOfficialMedia(value any, node string, depth int, visit func(map[string]any) error) error {
+	if depth > 64 {
+		return errors.New("official document media response exceeds nesting limit")
 	}
 	switch v := value.(type) {
 	case []any:
 		for _, child := range v {
-			if err := collectOfficialMedia(child, refs, depth+1); err != nil {
+			if err := walkOfficialMedia(child, node, depth+1, visit); err != nil {
 				return err
 			}
 		}
 	case map[string]any:
-		id, _ := v["resourceId"].(string)
-		if parsed, err := uuid.Parse(id); err == nil && parsed.String() == strings.ToLower(id) {
-			for _, key := range []string{"src", "resourceUrl", "imageUrl"} {
-				src, _ := v[key].(string)
-				if strings.HasPrefix(src, "/core/api/resources/img/") {
-					if previous, seen := refs[src]; seen && previous != id {
-						refs[src] = "" // permanent ambiguity for this fetch
-					} else {
-						refs[src] = id
-					}
-				}
-			}
+		if id, present := v["nodeId"]; present && id != node {
+			return errors.New("official document media node mismatch")
+		}
+		if err := visit(v); err != nil {
+			return err
 		}
 		for _, child := range v {
-			if err := collectOfficialMedia(child, refs, depth+1); err != nil {
+			if err := walkOfficialMedia(child, node, depth+1, visit); err != nil {
 				return err
 			}
 		}
@@ -189,15 +205,5 @@ func (m *officialMedia) call(ctx context.Context, name string, args map[string]a
 			return nil, errors.New("invalid official document media content")
 		}
 	}
-	for i := 0; i < 8; i++ {
-		inner, ok := data["result"].(map[string]any)
-		if !ok {
-			inner, ok = data["data"].(map[string]any)
-		}
-		if !ok {
-			return data, nil
-		}
-		data = inner
-	}
-	return nil, errors.New("invalid official document media wrapper")
+	return data, nil
 }
