@@ -1086,6 +1086,9 @@ export default {
       viewTabs: 'Knowledge base views',
       gallery: {
         title: 'Gallery',
+        videos: 'Videos',
+        emptyVideos: 'No videos yet',
+        videoUnavailable: 'Video unavailable. Retry or check the source document.',
         allImages: 'All images',
         count: '{count} images',
         countFiltered: '{count} matching',

@@ -60,3 +60,51 @@ func TestVideoAttachmentRejectsUntrustedOrTemporaryLink(t *testing.T) {
 		}
 	}
 }
+
+func TestGalleryVideoManifestCarriesOnlyPublishedVideoKeys(t *testing.T) {
+	blocks := []json.RawMessage{
+		rawJSON(`{"blockType":"attachment","attachment":{"name":"install.mp4","resourceId":"opaque-id",
+ "url":"https://upstream.invalid/?secret=discard"}}`),
+		rawJSON(`{"blockType":"attachment","attachment":{"name":"manual.pptx","resourceId":"slides"}}`),
+		rawJSON(`{"blockType":"attachment","attachment":{"name":"empty.mp4"}}`),
+	}
+	rendered := renderDocumentWithImages("", blocks, nil, "doc")
+	item := fetchedDocument("workspace", "workspace", node{ID: "doc", Name: "tutorial"}, rendered, nil)
+	var videos []videoAttachment
+	manifest := item.Metadata[videoManifestKey]
+	if err := json.Unmarshal([]byte(manifest), &videos); err != nil || len(videos) != 1 ||
+		videos[0].Name != "install.mp4" || videos[0].ID != artifactHash([]byte("opaque-id")) {
+		t.Fatalf("unexpected video manifest: %#v", videos)
+	}
+	if strings.Contains(manifest, "opaque-id") || strings.Contains(manifest, "discard") {
+		t.Fatal("secret reference in gallery manifest")
+	}
+}
+
+func TestGalleryVideoScopeRequiresCurrentAncestry(t *testing.T) {
+	enc := func(workspace, id string, ancestors ...string) string {
+		t.Helper()
+		s, err := encodeResourceReference(resourceReference{WorkspaceID: workspace, NodeID: id, Ancestors: ancestors})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	selected := enc("customers", "folder", "rootFolder")
+	doc := enc("customers", "doc", "rootFolder", "folder", "sub")
+	for _, x := range []struct {
+		scope, path, id string
+		want            bool
+	}{
+		{selected, doc, "doc", true},
+		{selected, doc, "other", false},
+		{selected, enc("private", "doc", "rootFolder", "folder"), "doc", false},
+		{selected, enc("customers", "doc", "folder"), "doc", false},
+		{selected, enc("customers", "doc", "rootFolder", "sibling"), "doc", false},
+		{"unselected", doc, "doc", false},
+	} {
+		if got := selectedVideoPath([]string{selected}, x.scope, x.path, x.id); got != x.want {
+			t.Errorf("unexpected scope match %v; want %v", got, x.want)
+		}
+	}
+}

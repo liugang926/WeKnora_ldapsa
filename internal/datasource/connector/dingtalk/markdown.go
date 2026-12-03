@@ -106,6 +106,8 @@ type renderState struct {
 	nodeID   string
 	warnings map[string]struct{}
 	images   *nativeImages
+	videoIDs map[string]bool
+	videos   []videoAttachment
 }
 
 func renderDocumentWithImages(
@@ -133,7 +135,7 @@ func renderDocumentWithImages(
 		unknownTypes = append(unknownTypes, blockType)
 	}
 	sort.Strings(unknownTypes)
-	return renderResult{Markdown: markdown, UnknownTypes: unknownTypes}
+	return renderResult{Markdown: markdown, UnknownTypes: unknownTypes, videos: state.videos}
 }
 
 func renderBlock(
@@ -584,6 +586,13 @@ func renderAttachmentBlock(
 		state.warnings["attachment"] = struct{}{}
 		renderChildBlocks(builder, value.Children, depth, state)
 		return
+	}
+	if v, ok := galleryVideo(value.Attachment); ok && !state.videoIDs[v.ID] {
+		if state.videoIDs == nil {
+			state.videoIDs = make(map[string]bool)
+		}
+		state.videoIDs[v.ID] = true
+		state.videos = append(state.videos, v)
 	}
 	line := "Attachment: " + escapeText(name)
 	if size := humanSize(value.Attachment.Size); size != "" {
