@@ -14,6 +14,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/datasource"
+	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -1018,6 +1019,10 @@ func (c *Connector) sync(
 			} else {
 				sealFetchedArtifact(ctx, &item, scope, document, configDigest)
 				newRevisions[document.ID] = revision
+				// Text-only fallbacks must be revisited even if the source does not change.
+				if item.Metadata[adocmedia.IncompleteMetadata] == "true" {
+					newRevisions[document.ID] = ""
+				}
 				synced++
 			}
 			items = append(items, item)

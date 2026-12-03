@@ -49,6 +49,8 @@ type nativeImages struct {
 	byLocation map[imageLocation]string
 	byPath     map[string]bool
 	data       [][]byte
+	limit      int64
+	omit       bool
 	size       int
 	err        error
 }
@@ -60,7 +62,11 @@ func (state *renderState) image(loc imageLocation) string {
 		}
 		return ""
 	}
+	if state.images.omit {
+		return ""
+	}
 	if loc.ResourceID == "" && loc.address() == "" {
+		state.images.err = errors.New("missing native image source")
 		state.warnings["image_source_unavailable"] = struct{}{}
 		return ""
 	}
@@ -78,7 +84,7 @@ func (state *renderState) image(loc imageLocation) string {
 		n.err = errors.New("native document image limit exceeded")
 		return ""
 	}
-	budget := min(int64(adocmedia.MaxImageBytes), int64(adocmedia.MaxBundleBytes-n.size))
+	budget := min(int64(adocmedia.MaxImageBytes), n.limit-int64(n.size)-4)
 	if budget <= 0 {
 		n.err = errors.New("native document image byte limit exceeded")
 		return ""
@@ -97,10 +103,15 @@ func (state *renderState) image(loc imageLocation) string {
 		n.byPath = make(map[string]bool)
 		n.byLocation = make(map[imageLocation]string)
 	}
+	if int64(len(data)) > budget {
+		n.err = errDocumentTooLarge
+		return ""
+	}
+	// Distinct locations consume the transfer budget even for identical pixels.
+	n.size += len(data) + 4
 	if !n.byPath[img.OriginalRef] {
 		n.byPath[img.OriginalRef] = true
 		n.data = append(n.data, data)
-		n.size += len(data)
 	}
 	ref := "![image](" + img.OriginalRef + ")"
 	n.byLocation[loc] = ref
@@ -109,7 +120,7 @@ func (state *renderState) image(loc imageLocation) string {
 
 func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeImages {
 	var httpClient *http.Client
-	return &nativeImages{fetch: func(loc imageLocation, limit int64) ([]byte, error) {
+	return &nativeImages{limit: min(int64(adocmedia.MaxBundleBytes), c.maxDownloadBytes()), fetch: func(loc imageLocation, limit int64) ([]byte, error) {
 		address := loc.address()
 		limit = min(limit, c.maxDownloadBytes())
 		if loc.ResourceID != "" {
@@ -176,20 +187,28 @@ func renderFetchedADOC(ctx context.Context, api dingTalkAPI, sourceResourceID, w
 	if ctx.Err() != nil {
 		return types.FetchedItem{}, ctx.Err()
 	}
-	if n != nil && n.err != nil {
-		return types.FetchedItem{}, n.err
+	var data []byte
+	if n != nil && n.err == nil && len(n.data) > 0 {
+		data, n.err = adocmedia.EncodeLimited(rendered.Markdown, n.data, int(n.limit))
+	}
+	incomplete := n != nil && n.err != nil
+	if incomplete {
+		// Strip even successful image references when falling back to plain Markdown.
+		rendered = renderDocumentWithImages(doc.title(), blocks, &nativeImages{omit: true}, doc.ID)
+		rendered.UnknownTypes = append(rendered.UnknownTypes, "image_import_incomplete")
+		if int64(len(rendered.Markdown)) > n.limit {
+			return types.FetchedItem{}, errDocumentTooLarge
+		}
 	}
 	warnUnknownBlockTypes(ctx, doc, rendered)
 	item := fetchedDocument(sourceResourceID, workspaceID, doc, rendered, folders)
-	if n == nil || len(n.data) == 0 {
-		return item, nil
+	if incomplete {
+		item.Metadata[adocmedia.IncompleteMetadata] = "true"
 	}
-	data, err := adocmedia.Encode(rendered.Markdown, n.data)
-	if err != nil {
-		return types.FetchedItem{}, err
+	if data != nil {
+		item.Content = data
+		item.ContentType = adocmedia.ContentType
+		item.FileName = strings.TrimSuffix(item.FileName, ".md") + "." + adocmedia.Extension
 	}
-	item.Content = data
-	item.ContentType = adocmedia.ContentType
-	item.FileName = strings.TrimSuffix(item.FileName, ".md") + "." + adocmedia.Extension
 	return item, nil
 }

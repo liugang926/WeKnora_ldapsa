@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	Extension      = "adocmedia"
-	ContentType    = "application/vnd.weknora.adoc-media"
-	MaxImageBytes  = 10 << 20
-	MaxBundleBytes = 128 << 20
-	MaxImages      = 256
-	maxTextBytes   = 16 << 20
-	magic          = "WK-ADOC-MEDIA\x01"
+	Extension          = "adocmedia"
+	ContentType        = "application/vnd.weknora.adoc-media"
+	MaxImageBytes      = 10 << 20
+	MaxBundleBytes     = 128 << 20
+	MaxImages          = 256
+	IncompleteMetadata = "adoc_media_incomplete"
+	maxTextBytes       = 16 << 20
+	magic              = "WK-ADOC-MEDIA\x01"
 )
 
 var errInvalid = errors.New("invalid native document image bundle")
@@ -52,12 +53,18 @@ func ImageRef(data []byte) (types.ImageRef, error) {
 // Encode uses only length-prefixed uncompressed records. There are no archive
 // paths, compression ratios, timestamps or transient download URLs.
 func Encode(text string, images [][]byte) ([]byte, error) {
-	if len(text) > maxTextBytes || !utf8.ValidString(text) || len(images) > MaxImages {
+	return EncodeLimited(text, images, MaxBundleBytes)
+}
+
+// EncodeLimited includes text and all framing in the per-document ceiling.
+func EncodeLimited(text string, images [][]byte, limit int) ([]byte, error) {
+	limit = min(limit, MaxBundleBytes)
+	if len(text)+len(magic)+4 > limit || len(text) > maxTextBytes || !utf8.ValidString(text) || len(images) > MaxImages {
 		return nil, errInvalid
 	}
 	size := len(magic) + 4 + len(text)
 	for _, data := range images {
-		if len(data) == 0 || len(data) > MaxImageBytes || len(data)+4 > MaxBundleBytes-size {
+		if len(data) == 0 || len(data) > MaxImageBytes || len(data)+4 > limit-size {
 			return nil, errInvalid
 		}
 		size += len(data) + 4

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -91,7 +92,13 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 	// gates the same extension set, but this path must keep returning
 	// ErrInvalidFileType rather than the shared gate's localized message.
 	logger.Infof(ctx, "Checking file type: %s", fileName)
-	if !isValidFileType(fileName) {
+	publication, isDingTalkPublication := ctx.Value(dingTalkFilePublicationKey{}).(*dingTalkFilePublication)
+	configType := getFileType(fileName)
+	// Only a connector-authenticated publication may enter this private format.
+	if configType == adocmedia.Extension && isDingTalkPublication && publication != nil && publication.store != nil && channel == types.ConnectorTypeDingTalk {
+		configType = "md"
+	}
+	if !isSupportedImportExtension(configType) {
 		logger.Error(ctx, "Invalid file type")
 		return nil, ErrInvalidFileType
 	}
@@ -129,7 +136,6 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 			checkParams.NextcloudContentRevision = metadata["nextcloud_content_revision"]
 		}
 	}
-	publication, isDingTalkPublication := ctx.Value(dingTalkFilePublicationKey{}).(*dingTalkFilePublication)
 	var exists bool
 	var existingKnowledge *types.Knowledge
 	if !isDingTalkPublication {
@@ -185,7 +191,7 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 		folderPath = types.NormalizeKnowledgeFolderPath(safeFolderPath)
 	}
 
-	eff, err := resolveFileImportProcessConfig(ctx, kb, getFileType(safeFilename), processOverrides, enableMultimodel)
+	eff, err := resolveFileImportProcessConfig(ctx, kb, configType, processOverrides, enableMultimodel)
 	if err != nil {
 		return nil, err
 	}

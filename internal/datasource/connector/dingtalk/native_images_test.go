@@ -16,18 +16,23 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
-	"github.com/Tencent/WeKnora/internal/types"
+
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
 type documentImagesAPI struct {
 	*fakeAPI
-	get func(imageLocation, int64) ([]byte, error)
+	get   func(imageLocation, int64) ([]byte, error)
+	limit int64
 }
 
 func (f documentImagesAPI) nativeImageReader(context.Context, string) *nativeImages {
-	return &nativeImages{fetch: f.get}
+	limit := f.limit
+	if limit == 0 {
+		limit = adocmedia.MaxBundleBytes
+	}
+	return &nativeImages{limit: limit, fetch: f.get}
 }
 
 type savedDocumentImages struct {
@@ -70,9 +75,7 @@ func TestNativeDocumentImagesRoundTrip(t *testing.T) {
 			require.Equal(t, previous, item.Content)
 		}
 		previous = item.Content
-		reader, err := docparser.NewReader(context.Background(), "builtin", adocmedia.Extension, false, docparser.ReaderDeps{})
-		require.NoError(t, err)
-		result, err := reader.Read(context.Background(), &types.ReadRequest{FileContent: item.Content, FileType: adocmedia.Extension})
+		result, err := adocmedia.Decode(item.Content)
 		require.NoError(t, err)
 		require.Len(t, result.ImageRefs, 1)
 		require.Equal(t, pngBody.Bytes(), result.ImageRefs[0].ImageData)
@@ -89,11 +92,13 @@ func TestNativeDocumentImagesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestNativeDocumentImageFailureDoesNotPublishPartialReplacement(t *testing.T) {
+func TestNativeDocumentImageFailureMarksTextFallback(t *testing.T) {
 	api := documentImagesAPI{get: func(imageLocation, int64) ([]byte, error) { return nil, errors.New("test media unavailable") }}
 	item, err := renderFetchedADOC(context.Background(), api, "scope", "space", node{ID: "doc"}, nil, []json.RawMessage{rawJSON(`{"blockType":"image","image":{"resourceId":"id"}}`)})
-	require.Error(t, err)
-	require.Empty(t, item.Content)
+	require.NoError(t, err)
+	require.Equal(t, "true", item.Metadata[adocmedia.IncompleteMetadata])
+	require.Equal(t, "text/markdown", item.ContentType)
+	require.NotContains(t, string(item.Content), "![")
 }
 
 func TestNativeImageSignedTargetIsScopedToDocument(t *testing.T) {
@@ -121,4 +126,62 @@ func TestNativeImageSignedTargetIsScopedToDocument(t *testing.T) {
 	_, err = media.fetch(imageLocation{ResourceID: "../other-node"}, adocmedia.MaxImageBytes)
 	require.EqualError(t, err, "invalid document image resource ID")
 	require.Equal(t, 1, hits)
+}
+
+func TestNativeImageSourceLimitIncludesFramingAndText(t *testing.T) {
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 32, 32))))
+	blocks := []json.RawMessage{rawJSON(`{"blockType":"paragraph","paragraph":{"text":"retain the document body"}}`), rawJSON(`{"blockType":"image","image":{"resourceId":"one"}}`)}
+	api := documentImagesAPI{get: func(loc imageLocation, limit int64) ([]byte, error) { return b.Bytes(), nil }}
+	read := func() (string, []byte, string) {
+		item, err := renderFetchedADOC(context.Background(), api, "scope", "space", node{ID: "doc"}, nil, blocks)
+		require.NoError(t, err)
+		return item.ContentType, item.Content, item.Metadata[adocmedia.IncompleteMetadata]
+	}
+	_, full, _ := read()
+	api.limit = int64(len(full))
+	mime, exact, warning := read()
+	require.Equal(t, adocmedia.ContentType, mime)
+	require.Equal(t, full, exact)
+	require.Empty(t, warning)
+	api.limit--
+	mime, body, warning := read()
+	require.Equal(t, "text/markdown", mime)
+	require.Contains(t, string(body), "retain the document body")
+	require.NotContains(t, string(body), "images/")
+	require.Equal(t, "true", warning)
+}
+func TestNativeImageBudgetIsCumulative(t *testing.T) {
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 16, 16))))
+	var budgets []int64
+	n := &nativeImages{limit: int64(2*b.Len() + 10), fetch: func(_ imageLocation, budget int64) ([]byte, error) {
+		budgets = append(budgets, budget)
+		return b.Bytes(), nil
+	}}
+	r := &renderState{images: n, warnings: map[string]struct{}{}}
+	require.NotEmpty(t, r.image(imageLocation{ResourceID: "one"}))
+	require.NotEmpty(t, r.image(imageLocation{ResourceID: "two"}))
+	require.Empty(t, r.image(imageLocation{ResourceID: "three"}))
+	require.Len(t, budgets, 2)
+	require.Equal(t, budgets[0]-int64(b.Len()+4), budgets[1])
+}
+
+// IncompleteMediaFixture uses a genuine connector fetch so its signed metadata
+// is verified at exactly the same publication boundary as a complete refresh.
+func IncompleteMediaFixture() *Connector {
+	_, api, _ := artifactFixture()
+	api.blocks["doc"] = append(api.blocks["doc"], rawJSON(`{"blockType":"image","image":{"resourceId":"missing"}}`))
+	return testConnector(documentImagesAPI{fakeAPI: api, get: func(imageLocation, int64) ([]byte, error) { return nil, errors.New("unavailable") }})
+}
+func TestPartialMediaCursorRetriesUnchangedNode(t *testing.T) {
+	c := IncompleteMediaFixture()
+	cfg := testConfig("w")
+	items, cursor, err := c.FetchAllFromCursor(context.Background(), cfg, cfg.ResourceIDs, nil)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "true", items[0].Metadata[adocmedia.IncompleteMetadata])
+	again, _, err := c.FetchIncremental(context.Background(), cfg, cursor)
+	require.NoError(t, err)
+	require.Len(t, again, 1)
 }

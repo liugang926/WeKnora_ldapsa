@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser/anydoc"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -71,11 +70,6 @@ func lookupEngine(name string) (EngineRegistration, bool) {
 func NewReader(
 	ctx context.Context, engine, fileType string, isURL bool, deps ReaderDeps,
 ) (interfaces.DocReader, error) {
-	// A native block snapshot already contains parser results; it is not an external document format.
-	if !isURL && fileTypeOf(&types.ReadRequest{FileType: fileType}) == adocmedia.Extension {
-		return &SimpleFormatReader{}, nil
-	}
-
 	// A persisted "builtin" PDF rule is common for existing knowledge bases.
 	// Keep DocReader as the primary parser, but give it the same short-text
 	// recovery as the unset/default route when the local extractor is linked.
