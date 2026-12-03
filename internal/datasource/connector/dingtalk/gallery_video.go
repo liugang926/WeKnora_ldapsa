@@ -111,7 +111,8 @@ func (c *client) videoDownloadURL(ctx context.Context, nodeID, resourceID string
 		Success bool
 		Result  struct{ DownloadURL string }
 	}
-	endpoint := "/v1.0/doc/docs/resources/" + url.PathEscape(nodeID) + "/" + url.PathEscape(resourceID) + "/downloadInfo?" +
+	endpoint := "/v1.0/doc/docs/resources/" + url.PathEscape(nodeID) + "/" +
+		url.PathEscape(resourceID) + "/downloadInfo?" +
 		url.Values{"operatorId": {c.operator}}.Encode()
 	if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, true, &reply); err != nil || !reply.Success {
 		return "", errVideoUnavailable

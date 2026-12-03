@@ -144,7 +144,8 @@ func (r *knowledgeRepository) ListKnowledgeProfileRows(
 // applied by the caller before invoking this helper.
 func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) *gorm.DB {
 	if filter.HasDingTalkVideos {
-		query = query.Where("channel = ? AND NULLIF(metadata ->> 'adoc_video_attachments', '') IS NOT NULL", types.ChannelDingtalk)
+		query = query.Where("channel = ? AND NULLIF(metadata ->> 'adoc_video_attachments', '') IS NOT NULL",
+			types.ChannelDingtalk)
 	}
 	if len(filter.TagIDs) > 0 {
 		query = query.Where(
