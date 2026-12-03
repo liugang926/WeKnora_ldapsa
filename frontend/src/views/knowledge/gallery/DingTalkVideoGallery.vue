@@ -94,7 +94,7 @@ onBeforeUnmount(() => { controller.abort(); close() })
 <style scoped>
 .video-gallery { padding: 20px; overflow: auto; }
 .video-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(230px,1fr)); gap: 12px; }
-article { display: grid; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--td-border-level-1-color); border-radius: 8px; }
+article { display: grid; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--td-border-level-1-color); border-radius: var(--app-radius-md); }
 button { background: none; border: none; padding: 4px; color: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 .video-entry { display: flex; align-items: center; gap: 8px; font: inherit; font-weight: 600; }
 .source { color: var(--td-text-color-secondary); }
