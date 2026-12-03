@@ -852,6 +852,8 @@ const connectorDefs = computed<ConnectorDef[]>(() => ([
       { key: 'client_id', labelKey: 'datasource.field.clientId', placeholder: 'dingxxxxxxxx' },
       { key: 'client_secret', labelKey: 'datasource.field.clientSecret', placeholder: '', secret: true },
       { key: 'operator_id', labelKey: 'datasource.field.operatorId', placeholder: '', hintKey: 'datasource.field.operatorIdHint' },
+      { key: 'official_doc_media_token', labelKey: 'datasource.field.officialDocMediaToken', placeholder: '',
+        optional: true, secret: true, hintKey: 'datasource.field.officialDocMediaTokenHint' },
     ],
   },
   {

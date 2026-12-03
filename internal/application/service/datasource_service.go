@@ -117,9 +117,11 @@ func (s *DataSourceService) CreateDataSource(ctx context.Context, ds *types.Data
 			}
 		}
 		cfg.StripNonSecretCredentials(ds.Type)
-		if blob, err := cfg.ToJSON(); err == nil {
-			ds.Config = blob
+		blob, err := cfg.ToJSON()
+		if err != nil {
+			return nil, err
 		}
+		ds.Config = blob
 	}
 	if err := s.validateDataSourceConfig(ctx, ds); err != nil {
 		return nil, err
@@ -270,9 +272,11 @@ func (s *DataSourceService) updateDataSource(
 				merged.Credentials = nil
 			}
 			merged.StripNonSecretCredentials(ds.Type)
-			if blob, err := merged.ToJSON(); err == nil {
-				ds.Config = blob
+			blob, err := merged.ToJSON()
+			if err != nil {
+				return nil, err
 			}
+			ds.Config = blob
 			mergedCfg = &merged
 			existingParsedCfg = existingCfg
 		}

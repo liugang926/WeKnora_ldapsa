@@ -14,6 +14,7 @@ const maxRenderDepth = 32
 type block struct {
 	imageLocation
 	Image         imageLocation     `json:"image"`
+	Columns       json.RawMessage   `json:"columns"`
 	BlockType     string            `json:"blockType"`
 	Paragraph     textBlock         `json:"paragraph"`
 	Heading       headingBlock      `json:"heading"`
@@ -28,7 +29,8 @@ type block struct {
 }
 
 type textBlock struct {
-	Text string `json:"text"`
+	Elements []json.RawMessage `json:"elements"`
+	Text     string            `json:"text"`
 }
 
 type headingBlock struct {
@@ -37,7 +39,7 @@ type headingBlock struct {
 }
 
 type listBlock struct {
-	Text string `json:"text"`
+	textBlock
 	List struct {
 		Level flexibleInt `json:"level"`
 	} `json:"list"`
@@ -78,6 +80,7 @@ type unknownBlock struct {
 
 type inline struct {
 	imageLocation
+	Image       imageLocation     `json:"image"`
 	ElementType string            `json:"elementType"`
 	Text        string            `json:"text"`
 	Bold        bool              `json:"bold"`
@@ -153,9 +156,14 @@ func renderBlock(
 	blockType := strings.ToLower(strings.TrimSpace(value.BlockType))
 	switch blockType {
 	case "paragraph":
-		text := renderInlines(value.Children, depth+1, state)
-		if text == "" {
-			text = escapeText(value.Paragraph.Text)
+		var text string
+		if len(value.Paragraph.Elements) != 0 {
+			text = renderNativeElements(value.Paragraph, depth+1, state)
+		} else {
+			text = renderInlines(value.Children, depth+1, state)
+			if text == "" {
+				text = escapeText(value.Paragraph.Text)
+			}
 		}
 		writeParagraph(builder, text)
 	case "heading":
@@ -189,6 +197,9 @@ func renderBlock(
 		renderListBlock(builder, value, blockType, depth, 0, state)
 	case "callout", "columns":
 		if len(value.Children) == 0 {
+			if blockType == "columns" && renderColumnContents(builder, value.Columns, depth+1, state) {
+				return
+			}
 			// The Blocks API only returns first-level blocks. A container with
 			// no inlined children is indistinguishable from an empty callout,
 			// so surface it instead of silently dropping nested body text.
@@ -283,9 +294,16 @@ func renderListBlock(
 	// its own text field; lists were the one that did not, so their content was
 	// dropped without even an unknown-type marker — the type is known, it just
 	// carried nothing the renderer read.
-	ownText := strings.TrimSpace(listOwnText(value, blockType))
+	ownPayload := value.UnorderedList.textBlock
+	if blockType == "orderedlist" {
+		ownPayload = value.OrderedList.textBlock
+	}
+	ownText := escapeText(strings.TrimSpace(ownPayload.Text))
+	if len(ownPayload.Elements) > 0 {
+		ownText = renderNativeElements(ownPayload, depth+1, state)
+	}
 	if ownText != "" {
-		writeListItem(builder, indent, marker, escapeText(ownText))
+		writeListItem(builder, indent, marker, ownText)
 	}
 
 	var pending strings.Builder
@@ -298,6 +316,9 @@ func renderListBlock(
 	for _, child := range value.Children {
 		childType := blockChildType(child)
 		if childType == "" {
+			if len(ownPayload.Elements) > 0 {
+				continue
+			}
 			if ownText != "" {
 				// A shape the API does not produce. The item text is already in
 				// the block's own field, so a second bullet would duplicate it;
@@ -330,15 +351,6 @@ func renderListBlock(
 		}
 	}
 	flush()
-}
-
-// listOwnText returns the item text a list block carries in its own payload.
-// The live Blocks API puts one item per block and its text here.
-func listOwnText(value block, blockType string) string {
-	if blockType == "orderedlist" {
-		return value.OrderedList.Text
-	}
-	return value.UnorderedList.Text
 }
 
 // blockChildType reports the block type of a list child, or "" when the child
@@ -423,7 +435,7 @@ func renderInlines(
 		case "sticker":
 			builder.WriteString(escapeText(value.Properties.Code))
 		case "image":
-			builder.WriteString(state.image(value.Properties.or(value.imageLocation)))
+			builder.WriteString(state.image(value.Image.or(value.Properties.or(value.imageLocation))))
 		case "link":
 			label := renderInlines(value.Children, depth+1, state)
 			href, ok := safeURL(value.Properties.Href)
