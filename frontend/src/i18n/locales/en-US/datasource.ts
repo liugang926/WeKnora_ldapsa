@@ -620,6 +620,8 @@ export default {
       clientId: 'Client ID',
       clientSecret: 'Client Secret',
       operatorId: 'Operator Union ID',
+      officialDocMediaToken: 'DingTalk document MCP media token (optional)',
+      officialDocMediaTokenHint: 'Used for protected images in selected documents. Enter a user access token with document read access and replace it when it expires.',
       operatorIdHint: 'Reads knowledge bases with this user’s permissions. Obtain it from the DingTalk user details API.',
       integrationToken: 'Integration Token',
       apiToken: 'API Token',

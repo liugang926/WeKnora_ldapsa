@@ -39,10 +39,11 @@ const (
 )
 
 type config struct {
-	downloadMiB  int    // Derived from per-source settings, never from credentials.
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret"`
-	OperatorID   string `json:"operator_id"`
+	downloadMiB        int    // Derived from per-source settings, never from credentials.
+	ClientID           string `json:"client_id"`
+	ClientSecret       string `json:"client_secret"`
+	OperatorID         string `json:"operator_id"`
+	OfficialMediaToken string `json:"official_doc_media_token"`
 }
 
 func parseConfig(dataSourceConfig *types.DataSourceConfig) (*config, error) {
@@ -63,6 +64,7 @@ func parseConfig(dataSourceConfig *types.DataSourceConfig) (*config, error) {
 	cfg.ClientID = strings.TrimSpace(cfg.ClientID)
 	cfg.ClientSecret = strings.TrimSpace(cfg.ClientSecret)
 	cfg.OperatorID = strings.TrimSpace(cfg.OperatorID)
+	cfg.OfficialMediaToken = strings.TrimSpace(cfg.OfficialMediaToken)
 
 	switch {
 	case cfg.ClientID == "":
@@ -214,8 +216,9 @@ type dingTalkAPI interface {
 }
 
 type client struct {
-	baseURL  string
-	operator string
+	baseURL            string
+	operator           string
+	officialMediaToken string // Per-source user authorization; never shared with other app clients.
 	// minInterval spaces authenticated API calls apart so parallel data
 	// source syncs sharing one app key stay under DingTalk's QPS limit.
 	// Zero disables the throttle (tests).
@@ -259,16 +262,17 @@ func dingTalkCredentialsFor(appKey, appSecret string) *dingTalkCredentials {
 
 func newClient(cfg *config) *client {
 	return &client{
-		baseURL:       apiBaseURL,
-		downloadLimit: int64(cfg.downloadMiB) << 20,
-		minInterval:   dingTalkAPIMinInterval,
-		operator:      cfg.OperatorID,
-		appKey:        cfg.ClientID,
-		appSecret:     cfg.ClientSecret,
-		creds:         dingTalkCredentialsFor(cfg.ClientID, cfg.ClientSecret),
-		http:          datasource.NewConnectorHTTPClient(apiTimeout),
-		sleep:         sleepContext,
-		fileHTTP:      datasource.NewConnectorHTTPClient(downloadTimeout),
+		baseURL:            apiBaseURL,
+		downloadLimit:      int64(cfg.downloadMiB) << 20,
+		minInterval:        dingTalkAPIMinInterval,
+		operator:           cfg.OperatorID,
+		officialMediaToken: cfg.OfficialMediaToken,
+		appKey:             cfg.ClientID,
+		appSecret:          cfg.ClientSecret,
+		creds:              dingTalkCredentialsFor(cfg.ClientID, cfg.ClientSecret),
+		http:               datasource.NewConnectorHTTPClient(apiTimeout),
+		sleep:              sleepContext,
+		fileHTTP:           datasource.NewConnectorHTTPClient(downloadTimeout),
 	}
 }
 

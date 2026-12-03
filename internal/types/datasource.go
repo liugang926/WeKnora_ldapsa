@@ -612,14 +612,20 @@ func (d *DataSourceConfig) ToJSON() (JSON, error) {
 		return nil, nil
 	}
 	out := *d
-	if key := utils.GetAESKey(); key != nil && len(out.Credentials) > 0 {
+	key := utils.GetAESKey()
+	if token, _ := out.Credentials["official_doc_media_token"].(string); token != "" && key == nil {
+		return nil, errors.New("SYSTEM_AES_KEY is required to store the DingTalk document MCP media token")
+	}
+	if key != nil && len(out.Credentials) > 0 {
 		encCreds := make(map[string]interface{}, len(out.Credentials))
 		for k, v := range out.Credentials {
 			if s, ok := v.(string); ok && s != "" {
-				if enc, err := utils.EncryptAESGCM(s, key); err == nil {
-					encCreds[k] = enc
-					continue
+				enc, err := utils.EncryptAESGCM(s, key)
+				if err != nil {
+					return nil, err
 				}
+				encCreds[k] = enc
+				continue
 			}
 			encCreds[k] = v
 		}

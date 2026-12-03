@@ -916,6 +916,8 @@ export default {
       clientId: 'Client ID',
       clientSecret: 'Client Secret',
       operatorId: '操作人 Union ID',
+      officialDocMediaToken: '釘釘文件 MCP 媒體存取權杖（選填）',
+      officialDocMediaTokenHint: '僅用於讀取所選文件內受保護的圖片。請填寫具備文件讀取權限的使用者權杖，到期後須更換。',
       operatorIdHint: '用於按該使用者的權限讀取知識庫，可透過釘釘「查詢使用者詳情」介面獲取',
       imaClientId: 'IMA ClientID',
       imaApiKey: 'IMA APIKey',

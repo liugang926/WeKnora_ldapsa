@@ -897,6 +897,8 @@ export default {
       clientId: 'Client ID',
       clientSecret: 'Client Secret',
       operatorId: '운영자 Union ID',
+      officialDocMediaToken: '딩톡 문서 MCP 미디어 토큰(선택 사항)',
+      officialDocMediaTokenHint: '선택한 문서의 보호된 이미지를 읽는 데 사용됩니다. 문서 읽기 권한이 있는 사용자 토큰을 입력하고 만료되면 교체하세요.',
       operatorIdHint: '대상 지식베이스에 접근할 수 있는 DingTalk 사용자의 Union ID를 입력하세요.',
       imaClientId: 'IMA ClientID',
       imaApiKey: 'IMA APIKey',

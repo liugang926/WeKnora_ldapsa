@@ -618,6 +618,8 @@ export default {
       clientId: 'Client ID',
       clientSecret: 'Client Secret',
       operatorId: '操作ユーザーのUnion ID',
+      officialDocMediaToken: 'DingTalk ドキュメント MCP メディアトークン（任意）',
+      officialDocMediaTokenHint: '選択した文書内の保護された画像を取得するために使用します。文書の読み取り権限を持つユーザートークンを入力し、期限切れ時に更新してください。',
       operatorIdHint: 'このユーザーの権限でナレッジベースを読み取ります。DingTalkのユーザー詳細APIで取得してください。',
       appId: 'App ID',
       appSecret: 'App Secret',

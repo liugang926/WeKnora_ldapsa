@@ -127,6 +127,7 @@ func (state *renderState) image(loc imageLocation) string {
 }
 
 func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeImages {
+	official := newOfficialMedia(docID, c.officialMediaToken)
 	var httpClient *http.Client
 	limit := min(int64(adocmedia.MaxBundleBytes), c.maxDownloadBytes())
 	return &nativeImages{limit: limit, fetch: func(loc imageLocation, limit int64) ([]byte, error) {
@@ -161,7 +162,11 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 			address = result.Result.DownloadURL
 		}
 		if loc.ResourceID == "" && strings.HasPrefix(address, "/core/api/resources/img/") {
-			return nil, errNativeMediaAuthorization
+			resolved, err := official.resolve(ctx, address)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %v", errNativeMediaAuthorization, err)
+			}
+			address = resolved
 		}
 		dest, err := url.Parse(address)
 		if err != nil || dest.Hostname() == "" || dest.User != nil ||

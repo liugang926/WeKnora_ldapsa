@@ -897,6 +897,8 @@ export default {
       clientId: 'Client ID',
       clientSecret: 'Client Secret',
       operatorId: '操作人 Union ID',
+      officialDocMediaToken: '钉钉文档 MCP 媒体访问令牌（可选）',
+      officialDocMediaTokenHint: '仅用于读取所选文档内的受保护图片。请填写具有文档读取权限的用户访问令牌，到期后需更换。',
       operatorIdHint: '用于按该用户的权限读取知识库，可通过钉钉“查询用户详情”接口获取',
       imaClientId: 'IMA ClientID',
       imaApiKey: 'IMA APIKey',

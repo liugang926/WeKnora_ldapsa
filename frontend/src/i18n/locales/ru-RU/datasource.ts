@@ -897,6 +897,8 @@ export default {
       clientId: 'Client ID',
       clientSecret: 'Client Secret',
       operatorId: 'Union ID оператора',
+      officialDocMediaToken: 'Токен MCP для изображений DingTalk (необязательно)',
+      officialDocMediaTokenHint: 'Для защищённых изображений выбранных документов нужен пользовательский токен с правом чтения. Замените его после истечения срока действия.',
       operatorIdHint: 'Укажите Union ID пользователя DingTalk, у которого есть доступ к целевым базам знаний.',
       imaClientId: 'IMA ClientID',
       imaApiKey: 'IMA APIKey',

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/Tencent/WeKnora/internal/types"
 )
 
 type officialTestTransport func(*http.Request) (*http.Response, error)
@@ -79,5 +81,40 @@ func TestOfficialMediaRejectsAmbiguousAndMissingResource(t *testing.T) {
 	}
 	if refs[src] != "" || newOfficialMedia("node", "") != nil {
 		t.Fatal("ambiguous or unconfigured media accepted")
+	}
+}
+
+func TestOfficialMediaCredentialsArePerSource(t *testing.T) {
+	t.Setenv("SYSTEM_AES_KEY", "")
+	source := &types.DataSourceConfig{Type: types.ConnectorTypeDingTalk, Credentials: map[string]any{
+		"client_id": "same-app", "client_secret": "same-secret", "operator_id": "operator",
+		"official_doc_media_token": "per-source-test-token",
+	}}
+	if _, err := source.ToJSON(); err == nil {
+		t.Fatal("stored the media token without an encryption key")
+	}
+	t.Setenv("SYSTEM_AES_KEY", strings.Repeat("k", 32))
+	stored, err := source.ToJSON()
+	if err != nil || strings.Contains(string(stored), "per-source-test-token") {
+		t.Fatal("credential not encrypted")
+	}
+	parsed, err := (&types.DataSource{Config: stored}).ParseConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := parseConfig(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := newClient(cfg)
+	delete(parsed.Credentials, "official_doc_media_token")
+	cfg, err = parseConfig(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := newClient(cfg)
+	if first.creds != second.creds || first.officialMediaToken != "per-source-test-token" ||
+		second.officialMediaToken != "" {
+		t.Fatal("the document MCP authorization must be stored separately from the shared application token")
 	}
 }
