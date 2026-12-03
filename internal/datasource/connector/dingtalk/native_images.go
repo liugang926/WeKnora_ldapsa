@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/infrastructure/adocmedia"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/utils"
@@ -44,15 +46,18 @@ func (loc imageLocation) address() string {
 	return ""
 }
 
+var errNativeMediaAuthorization = errors.New("native image requires an authorized media reader")
+
 type nativeImages struct {
-	fetch      func(imageLocation, int64) ([]byte, error)
-	byLocation map[imageLocation]string
-	byPath     map[string]bool
-	data       [][]byte
-	limit      int64
-	omit       bool
-	size       int
-	err        error
+	occurrences int
+	fetch       func(imageLocation, int64) ([]byte, error)
+	byLocation  map[imageLocation]string
+	byPath      map[string]bool
+	data        [][]byte
+	limit       int64
+	omit        bool
+	size        int
+	err         error
 }
 
 func (state *renderState) image(loc imageLocation) string {
@@ -62,11 +67,14 @@ func (state *renderState) image(loc imageLocation) string {
 		}
 		return ""
 	}
+	state.images.occurrences++
 	if state.images.omit {
 		return ""
 	}
 	if loc.ResourceID == "" && loc.address() == "" {
-		state.images.err = errors.New("missing native image source")
+		if state.images.err == nil {
+			state.images.err = errors.New("missing native image source")
+		}
 		state.warnings["image_source_unavailable"] = struct{}{}
 		return ""
 	}
@@ -152,6 +160,9 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 			}
 			address = result.Result.DownloadURL
 		}
+		if loc.ResourceID == "" && strings.HasPrefix(address, "/core/api/resources/img/") {
+			return nil, errNativeMediaAuthorization
+		}
 		dest, err := url.Parse(address)
 		if err != nil || dest.Hostname() == "" || dest.User != nil ||
 			(dest.Scheme != "https" && (loc.ResourceID != "" || dest.Scheme != "http" || dest.RawQuery != "")) {
@@ -203,6 +214,14 @@ func renderFetchedADOC(
 		// Strip even successful image references when falling back to plain Markdown.
 		rendered = renderDocumentWithImages(doc.title(), blocks, &nativeImages{omit: true}, doc.ID)
 		rendered.UnknownTypes = append(rendered.UnknownTypes, "image_import_incomplete")
+		reason := "image_import_incomplete"
+		if errors.Is(n.err, errNativeMediaAuthorization) {
+			reason = "image_authorized_reader_required"
+			rendered.UnknownTypes = append(rendered.UnknownTypes, reason)
+		}
+		common.PipelineWarn(ctx, "DingTalkConnector", "native_images_omitted", map[string]interface{}{
+			"node_id": doc.ID, "reason": reason, "occurrences": n.occurrences,
+		})
 		if int64(len(rendered.Markdown)) > n.limit {
 			return types.FetchedItem{}, errDocumentTooLarge
 		}
@@ -211,6 +230,7 @@ func renderFetchedADOC(
 	item := fetchedDocument(sourceResourceID, workspaceID, doc, rendered, folders)
 	if incomplete {
 		item.Metadata[adocmedia.IncompleteMetadata] = "true"
+		item.Metadata["adoc_images_omitted"] = strconv.Itoa(n.occurrences)
 	}
 	if data != nil {
 		item.Content = data
