@@ -5375,7 +5375,8 @@ func (s *knowledgeService) convert(
 		proof := payload.OriginalInput
 		if isURL || payload.FileURL != "" || knowledge.Channel != types.ConnectorTypeDingTalk ||
 			knowledge.FileType != adocmedia.Extension || s.knowledgeInputs == nil || proof == nil ||
-			proof.KnowledgeID != knowledge.ID || proof.KnowledgeBaseID != kb.ID || proof.TenantID != knowledge.TenantID {
+			proof.KnowledgeID != knowledge.ID || proof.KnowledgeBaseID != kb.ID ||
+			proof.TenantID != knowledge.TenantID {
 			return nil, types.ErrSourceLineageUnknown
 		}
 	} else {

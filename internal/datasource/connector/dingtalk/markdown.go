@@ -105,7 +105,9 @@ type renderState struct {
 	images   *nativeImages
 }
 
-func renderDocumentWithImages(title string, blocks []json.RawMessage, images *nativeImages, nodeID string) renderResult {
+func renderDocumentWithImages(
+	title string, blocks []json.RawMessage, images *nativeImages, nodeID string,
+) renderResult {
 	var builder strings.Builder
 	if title = strings.TrimSpace(title); title != "" {
 		title = strings.NewReplacer("\r", " ", "\n", " ").Replace(title)
@@ -201,7 +203,8 @@ func renderBlock(
 	case "image":
 		writeParagraph(builder, state.image(value.Image.or(value.imageLocation)))
 	case "attachment":
-		if state.images != nil && strings.HasPrefix(strings.ToLower(value.Attachment.Type), "image/") && value.Attachment.ResourceID != "" {
+		if state.images != nil &&
+			strings.HasPrefix(strings.ToLower(value.Attachment.Type), "image/") && value.Attachment.ResourceID != "" {
 			writeParagraph(builder, state.image(imageLocation{ResourceID: value.Attachment.ResourceID}))
 			return
 		}
@@ -386,7 +389,8 @@ func renderChildBlocks(
 		var kind struct {
 			ElementType string `json:"elementType"`
 		}
-		if blockChildType(child) == "" && json.Unmarshal(child, &kind) == nil && strings.EqualFold(kind.ElementType, "image") {
+		if blockChildType(child) == "" && json.Unmarshal(child, &kind) == nil &&
+			strings.EqualFold(kind.ElementType, "image") {
 			writeParagraph(builder, renderInlines([]json.RawMessage{child}, depth+1, state))
 			continue
 		}
@@ -419,7 +423,7 @@ func renderInlines(
 		case "sticker":
 			builder.WriteString(escapeText(value.Properties.Code))
 		case "image":
-			builder.WriteString(state.image(value.Properties.imageLocation.or(value.imageLocation)))
+			builder.WriteString(state.image(value.Properties.or(value.imageLocation)))
 		case "link":
 			label := renderInlines(value.Children, depth+1, state)
 			href, ok := safeURL(value.Properties.Href)

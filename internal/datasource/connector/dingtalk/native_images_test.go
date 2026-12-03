@@ -40,7 +40,7 @@ type savedDocumentImages struct {
 	count int
 }
 
-func (s *savedDocumentImages) SaveBytes(_ context.Context, data []byte, _ uint64, name string, _ bool) (string, error) {
+func (s *savedDocumentImages) SaveBytes(_ context.Context, _ []byte, _ uint64, name string, _ bool) (string, error) {
 	s.count++
 	return "local://images/" + name, nil
 }
@@ -58,10 +58,66 @@ func TestNativeDocumentImagesRoundTrip(t *testing.T) {
 		return pngBody.Bytes(), nil
 	}}
 	blocks := []json.RawMessage{
-		rawJSON(`{"blockType":"paragraph","children":[{"elementType":"text","text":"before"},{"elementType":"image","properties":{"resourceId":"id","src":"https://example.invalid/a?signature=secret"}},{"elementType":"text","text":"after"}]}`),
-		rawJSON(`{"blockType":"table","table":{"cells":[["A","B"],[{"children":[{"elementType":"text","text":"left|"},{"elementType":"image","properties":{"resourceId":"id"}},{"elementType":"text","text":"right"}]},"last"]]}}`),
+		rawJSON(`{
+  "blockType": "paragraph",
+  "children": [
+    {
+      "elementType": "text",
+      "text": "before"
+    },
+    {
+      "elementType": "image",
+      "properties": {
+        "resourceId": "id",
+        "src": "https://example.invalid/a?signature=secret"
+      }
+    },
+    {
+      "elementType": "text",
+      "text": "after"
+    }
+  ]
+}`),
+		rawJSON(`{
+  "blockType": "table",
+  "table": {
+    "cells": [
+      [
+        "A",
+        "B"
+      ],
+      [
+        {
+          "children": [
+            {
+              "elementType": "text",
+              "text": "left|"
+            },
+            {
+              "elementType": "image",
+              "properties": {
+                "resourceId": "id"
+              }
+            },
+            {
+              "elementType": "text",
+              "text": "right"
+            }
+          ]
+        },
+        "last"
+      ]
+    ]
+  }
+}`),
 		rawJSON(`{"blockType":"image","image":{"resourceId":"id"}}`),
-		rawJSON(`{"blockType":"attachment","attachment":{"name":"instructions.mp4","url":"https://alidocs.dingtalk.com/i/nodes/doc?iframeQuery=anchorId%3Dclip01"}}`),
+		rawJSON(`{
+  "blockType": "attachment",
+  "attachment": {
+    "name": "instructions.mp4",
+    "url": "https://alidocs.dingtalk.com/i/nodes/doc?iframeQuery=anchorId%3Dclip01"
+  }
+}`),
 	}
 	var previous []byte
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -87,14 +143,18 @@ func TestNativeDocumentImagesRoundTrip(t *testing.T) {
 		link := "![image](" + assets[0].ServingURL + ")"
 		require.Equal(t, 3, strings.Count(md, link))
 		require.Contains(t, md, "before"+link+"after")
-		require.Contains(t, md, "Attachment: instructions.mp4 · [在钉钉查看视频附件](https://alidocs.dingtalk.com/i/nodes/doc?iframeQuery=anchorId%3Dclip01)")
+		require.Contains(t, md, "Attachment: instructions.mp4 · [在钉钉查看视频附件]("+
+			"https://alidocs.dingtalk.com/i/nodes/doc?iframeQuery=anchorId%3Dclip01)")
 		require.Contains(t, md, `| left\|`+link+"right | last |")
 	}
 }
 
 func TestNativeDocumentImageFailureMarksTextFallback(t *testing.T) {
-	api := documentImagesAPI{get: func(imageLocation, int64) ([]byte, error) { return nil, errors.New("test media unavailable") }}
-	item, err := renderFetchedADOC(context.Background(), api, "scope", "space", node{ID: "doc"}, nil, []json.RawMessage{rawJSON(`{"blockType":"image","image":{"resourceId":"id"}}`)})
+	api := documentImagesAPI{get: func(imageLocation, int64) ([]byte, error) {
+		return nil, errors.New("test media unavailable")
+	}}
+	item, err := renderFetchedADOC(context.Background(), api, "scope", "space", node{ID: "doc"}, nil,
+		[]json.RawMessage{rawJSON(`{"blockType":"image","image":{"resourceId":"id"}}`)})
 	require.NoError(t, err)
 	require.Equal(t, "true", item.Metadata[adocmedia.IncompleteMetadata])
 	require.Equal(t, "text/markdown", item.ContentType)
@@ -112,7 +172,8 @@ func TestNativeImageSignedTargetIsScopedToDocument(t *testing.T) {
 			require.Equal(t, "GET", r.Method)
 			require.Equal(t, "approval-for-test", r.Header.Get("x-acs-dingtalk-access-token"))
 			require.Equal(t, "union/user", r.URL.Query().Get("operatorId"))
-			_, _ = io.WriteString(w, `{"success":true,"result":{"downloadUrl":"http://127.0.0.1/path?secret=fake","size":15}}`)
+			_, _ = io.WriteString(w,
+				`{"success":true,"result":{"downloadUrl":"http://127.0.0.1/path?secret=fake","size":15}}`)
 		default:
 			t.Errorf("unexpected API %s", r.URL.Path)
 			w.WriteHeader(404)
@@ -131,8 +192,11 @@ func TestNativeImageSignedTargetIsScopedToDocument(t *testing.T) {
 func TestNativeImageSourceLimitIncludesFramingAndText(t *testing.T) {
 	var b bytes.Buffer
 	require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 32, 32))))
-	blocks := []json.RawMessage{rawJSON(`{"blockType":"paragraph","paragraph":{"text":"retain the document body"}}`), rawJSON(`{"blockType":"image","image":{"resourceId":"one"}}`)}
-	api := documentImagesAPI{get: func(loc imageLocation, limit int64) ([]byte, error) { return b.Bytes(), nil }}
+	blocks := []json.RawMessage{
+		rawJSON(`{"blockType":"paragraph","paragraph":{"text":"retain the document body"}}`),
+		rawJSON(`{"blockType":"image","image":{"resourceId":"one"}}`),
+	}
+	api := documentImagesAPI{get: func(imageLocation, int64) ([]byte, error) { return b.Bytes(), nil }}
 	read := func() (string, []byte, string) {
 		item, err := renderFetchedADOC(context.Background(), api, "scope", "space", node{ID: "doc"}, nil, blocks)
 		require.NoError(t, err)
@@ -151,6 +215,7 @@ func TestNativeImageSourceLimitIncludesFramingAndText(t *testing.T) {
 	require.NotContains(t, string(body), "images/")
 	require.Equal(t, "true", warning)
 }
+
 func TestNativeImageBudgetIsCumulative(t *testing.T) {
 	var b bytes.Buffer
 	require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 16, 16))))
@@ -172,8 +237,11 @@ func TestNativeImageBudgetIsCumulative(t *testing.T) {
 func IncompleteMediaFixture() *Connector {
 	_, api, _ := artifactFixture()
 	api.blocks["doc"] = append(api.blocks["doc"], rawJSON(`{"blockType":"image","image":{"resourceId":"missing"}}`))
-	return testConnector(documentImagesAPI{fakeAPI: api, get: func(imageLocation, int64) ([]byte, error) { return nil, errors.New("unavailable") }})
+	return testConnector(documentImagesAPI{fakeAPI: api, get: func(imageLocation, int64) ([]byte, error) {
+		return nil, errors.New("unavailable")
+	}})
 }
+
 func TestPartialMediaCursorRetriesUnchangedNode(t *testing.T) {
 	c := IncompleteMediaFixture()
 	cfg := testConfig("w")

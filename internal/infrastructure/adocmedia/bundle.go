@@ -9,15 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	// Register image decoders used by DecodeConfig.
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/types"
+	// Register the WebP decoder alongside the standard formats.
 	_ "golang.org/x/image/webp"
 )
 
+// Native document media format and resource limits.
 const (
 	Extension          = "adocmedia"
 	ContentType        = "application/vnd.weknora.adoc-media"
@@ -47,7 +50,10 @@ func ImageRef(data []byte) (types.ImageRef, error) {
 		return types.ImageRef{}, errInvalid
 	}
 	name := fmt.Sprintf("%x.%s", sha256.Sum256(data), format)
-	return types.ImageRef{Filename: name, OriginalRef: "images/" + name, MimeType: "image/" + format, ImageData: data}, nil
+	return types.ImageRef{
+		Filename: name, OriginalRef: "images/" + name,
+		MimeType: "image/" + format, ImageData: data,
+	}, nil
 }
 
 // Encode uses only length-prefixed uncompressed records. There are no archive
@@ -59,7 +65,8 @@ func Encode(text string, images [][]byte) ([]byte, error) {
 // EncodeLimited includes text and all framing in the per-document ceiling.
 func EncodeLimited(text string, images [][]byte, limit int) ([]byte, error) {
 	limit = min(limit, MaxBundleBytes)
-	if len(text)+len(magic)+4 > limit || len(text) > maxTextBytes || !utf8.ValidString(text) || len(images) > MaxImages {
+	if len(text)+len(magic)+4 > limit || len(text) > maxTextBytes ||
+		!utf8.ValidString(text) || len(images) > MaxImages {
 		return nil, errInvalid
 	}
 	size := len(magic) + 4 + len(text)
@@ -92,6 +99,7 @@ func readRecord(buf []byte, limit int) (data, rest []byte, err error) {
 	return buf[:n], buf[n:], nil
 }
 
+// Decode validates the bundle and extracts its text and image references.
 func Decode(buf []byte) (*types.ReadResult, error) {
 	if len(buf) > MaxBundleBytes || !bytes.HasPrefix(buf, []byte(magic)) {
 		return nil, errInvalid

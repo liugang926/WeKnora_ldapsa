@@ -10,8 +10,20 @@ func TestVideoAttachmentLinksRetainSourceAnchor(t *testing.T) {
 	const node = "node-1"
 	const base = "https://alidocs.dingtalk.com/i/nodes/node-1"
 	blocks := []json.RawMessage{
-		rawJSON(`{"blockType":"attachment","attachment":{"name":"videoA.mp4","src":"https://alidocs.dingtalk.com/i/nodes/node-1?iframeQuery=anchorId%3Da-1"}}`),
-		rawJSON(`{"blockType":"attachment","attachment":{"name":"videoB.mov","resourceUrl":"https://alidocs.dingtalk.com/i/nodes/node-1?iframeQuery=anchorId%3Da-2"}}`),
+		rawJSON(`{
+  "blockType": "attachment",
+  "attachment": {
+    "name": "videoA.mp4",
+    "src": "https://alidocs.dingtalk.com/i/nodes/node-1?iframeQuery=anchorId%3Da-1"
+  }
+}`),
+		rawJSON(`{
+  "blockType": "attachment",
+  "attachment": {
+    "name": "videoB.mov",
+    "resourceUrl": "https://alidocs.dingtalk.com/i/nodes/node-1?iframeQuery=anchorId%3Da-2"
+  }
+}`),
 		rawJSON(`{"blockType":"attachment","attachment":{"name":"videoC.MP4","resourceId":"credential-not-anchor"}}`),
 		rawJSON(`{"blockType":"attachment","attachment":{"name":"slides.pptx","size":123}}`),
 	}

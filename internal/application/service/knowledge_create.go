@@ -95,7 +95,8 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 	publication, isDingTalkPublication := ctx.Value(dingTalkFilePublicationKey{}).(*dingTalkFilePublication)
 	configType := getFileType(fileName)
 	// Only a connector-authenticated publication may enter this private format.
-	if configType == adocmedia.Extension && isDingTalkPublication && publication != nil && publication.store != nil && channel == types.ConnectorTypeDingTalk {
+	if configType == adocmedia.Extension && isDingTalkPublication && publication != nil &&
+		publication.store != nil && channel == types.ConnectorTypeDingTalk {
 		configType = "md"
 	}
 	if !isSupportedImportExtension(configType) {

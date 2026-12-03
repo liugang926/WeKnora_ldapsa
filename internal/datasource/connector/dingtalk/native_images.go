@@ -120,7 +120,8 @@ func (state *renderState) image(loc imageLocation) string {
 
 func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeImages {
 	var httpClient *http.Client
-	return &nativeImages{limit: min(int64(adocmedia.MaxBundleBytes), c.maxDownloadBytes()), fetch: func(loc imageLocation, limit int64) ([]byte, error) {
+	limit := min(int64(adocmedia.MaxBundleBytes), c.maxDownloadBytes())
+	return &nativeImages{limit: limit, fetch: func(loc imageLocation, limit int64) ([]byte, error) {
 		address := loc.address()
 		limit = min(limit, c.maxDownloadBytes())
 		if loc.ResourceID != "" {
@@ -134,7 +135,8 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 					Size        int64  `json:"size"`
 				} `json:"result"`
 			}
-			path := "/v1.0/doc/docs/resources/" + url.PathEscape(docID) + "/" + url.PathEscape(loc.ResourceID) + "/downloadInfo?" + url.Values{"operatorId": {c.operator}}.Encode()
+			path := "/v1.0/doc/docs/resources/" + url.PathEscape(docID) + "/" +
+				url.PathEscape(loc.ResourceID) + "/downloadInfo?" + url.Values{"operatorId": {c.operator}}.Encode()
 			if err := c.doJSON(ctx, http.MethodGet, path, nil, true, &result); err != nil {
 				var apiErr *apiError
 				if errors.As(err, &apiErr) {
@@ -152,11 +154,13 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 		}
 		dest, err := url.Parse(address)
 		if err != nil || dest.Hostname() == "" || dest.User != nil ||
-			(dest.Scheme != "https" && !(loc.ResourceID == "" && dest.Scheme == "http" && dest.RawQuery == "")) {
+			(dest.Scheme != "https" && (loc.ResourceID != "" || dest.Scheme != "http" || dest.RawQuery != "")) {
 			return nil, errors.New("invalid document image location")
 		}
 		if httpClient == nil {
-			httpClient = utils.NewSSRFSafeHTTPClient(utils.SSRFSafeHTTPClientConfig{Timeout: 30 * time.Second, MaxRedirects: 3, SameOriginRedirectsOnly: true})
+			httpClient = utils.NewSSRFSafeHTTPClient(utils.SSRFSafeHTTPClientConfig{
+				Timeout: 30 * time.Second, MaxRedirects: 3, SameOriginRedirectsOnly: true,
+			})
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 		if err != nil {
@@ -181,7 +185,10 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 	}}
 }
 
-func renderFetchedADOC(ctx context.Context, api dingTalkAPI, sourceResourceID, workspaceID string, doc node, folders []string, blocks []json.RawMessage) (types.FetchedItem, error) {
+func renderFetchedADOC(
+	ctx context.Context, api dingTalkAPI, sourceResourceID, workspaceID string,
+	doc node, folders []string, blocks []json.RawMessage,
+) (types.FetchedItem, error) {
 	n := api.nativeImageReader(ctx, doc.ID)
 	rendered := renderDocumentWithImages(doc.title(), blocks, n, doc.ID)
 	if ctx.Err() != nil {

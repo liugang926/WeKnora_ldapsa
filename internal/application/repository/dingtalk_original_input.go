@@ -193,7 +193,8 @@ func (s *KnowledgeInputProvenanceStore) BindDingTalkOriginalArtifact(
 			return ctx, ErrKnowledgeInputChanged
 		}
 	} else if extension == adocmedia.Extension {
-		if item.ContentType != adocmedia.ContentType || !strings.EqualFold(meta["category"], "ALIDOC") || !strings.EqualFold(meta["extension"], "adoc") {
+		if item.ContentType != adocmedia.ContentType ||
+			!strings.EqualFold(meta["category"], "ALIDOC") || !strings.EqualFold(meta["extension"], "adoc") {
 			return ctx, ErrKnowledgeInputChanged
 		}
 	} else if dingtalk.BinarySyncContentType(extension) == "" ||
