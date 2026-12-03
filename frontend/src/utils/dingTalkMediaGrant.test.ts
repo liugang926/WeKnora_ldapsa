@@ -2,13 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { consumeMediaGrant, mediaGrantStorageKey, prepareMediaGrant } from './dingTalkMediaGrant'
 
-function transaction() {
+function transaction(): Storage {
   const values = new Map<string, string>()
   return {
+    get length() { return values.size },
+    key: (index: number) => Array.from(values.keys())[index] ?? null,
+    clear: () => values.clear(),
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => values.set(key, value),
     removeItem: (key: string) => values.delete(key),
-  } as Storage
+  }
 }
 
 const endpoint = 'https://login.dingtalk.com/oauth2/auth?state=state-a'
