@@ -59,11 +59,14 @@ type codeBlock struct {
 // attachmentBlock identifies a file stored in the document. The payload has no
 // download URL: resourceId is an opaque identifier, not a resolvable address.
 type attachmentBlock struct {
-	Name       string `json:"name"`
-	Size       int64  `json:"size"`
-	Type       string `json:"type"`
-	ViewType   string `json:"viewType"`
-	ResourceID string `json:"resourceId"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	Type        string `json:"type"`
+	ViewType    string `json:"viewType"`
+	ResourceID  string `json:"resourceId"`
+	URL         string `json:"url"`
+	Src         string `json:"src"`
+	ResourceURL string `json:"resourceUrl"`
 }
 
 // unknownBlock is the payload of a block whose real type the API did not map:
@@ -93,15 +96,16 @@ type inlineProperties struct {
 }
 
 func renderDocument(title string, blocks []json.RawMessage) renderResult {
-	return renderDocumentWithImages(title, blocks, nil)
+	return renderDocumentWithImages(title, blocks, nil, "")
 }
 
 type renderState struct {
+	nodeID   string
 	warnings map[string]struct{}
 	images   *nativeImages
 }
 
-func renderDocumentWithImages(title string, blocks []json.RawMessage, images *nativeImages) renderResult {
+func renderDocumentWithImages(title string, blocks []json.RawMessage, images *nativeImages, nodeID string) renderResult {
 	var builder strings.Builder
 	if title = strings.TrimSpace(title); title != "" {
 		title = strings.NewReplacer("\r", " ", "\n", " ").Replace(title)
@@ -110,7 +114,7 @@ func renderDocumentWithImages(title string, blocks []json.RawMessage, images *na
 		builder.WriteString("\n\n")
 	}
 
-	state := &renderState{warnings: make(map[string]struct{}), images: images}
+	state := &renderState{warnings: make(map[string]struct{}), images: images, nodeID: nodeID}
 	for _, raw := range blocks {
 		renderBlock(&builder, raw, 0, state)
 	}
@@ -569,7 +573,7 @@ func renderAttachmentBlock(
 	if size := humanSize(value.Attachment.Size); size != "" {
 		line += " (" + size + ")"
 	}
-	writeParagraph(builder, line)
+	writeParagraph(builder, line+videoAttachmentReference(state.nodeID, value.Attachment))
 }
 
 // humanSize formats a byte count with one decimal place. A size of zero or

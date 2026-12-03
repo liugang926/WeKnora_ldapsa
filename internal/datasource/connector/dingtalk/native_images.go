@@ -172,7 +172,7 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 
 func renderFetchedADOC(ctx context.Context, api dingTalkAPI, sourceResourceID, workspaceID string, doc node, folders []string, blocks []json.RawMessage) (types.FetchedItem, error) {
 	n := api.nativeImageReader(ctx, doc.ID)
-	rendered := renderDocumentWithImages(doc.title(), blocks, n)
+	rendered := renderDocumentWithImages(doc.title(), blocks, n, doc.ID)
 	if ctx.Err() != nil {
 		return types.FetchedItem{}, ctx.Err()
 	}
