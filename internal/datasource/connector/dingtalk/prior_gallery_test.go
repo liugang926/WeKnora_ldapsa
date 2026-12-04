@@ -113,7 +113,8 @@ func TestPreviousGalleryScopeChangePublishesCurrentTextOnly(t *testing.T) {
 	require.Contains(t, string(item.Content), "refetched body")
 	require.NotContains(t, string(item.Content), "![")
 	require.Contains(t, item.Metadata["unknown_block_types"], "previous_gallery_scope_changed")
-	sealFetchedArtifact(ctx, &item, syncScope{ResourceID: "scope", Reference: resourceReference{WorkspaceID: "space"}}, node{ID: "doc"}, "config")
+	scope := syncScope{ResourceID: "scope", Reference: resourceReference{WorkspaceID: "space"}}
+	sealFetchedArtifact(ctx, &item, scope, node{ID: "doc"}, "config")
 	proof, err := VerifyOriginalFetchedArtifactForInvocation(invocation, &item)
 	require.NoError(t, err)
 	require.Equal(t, "previous-digest", proof.PreservedPublicationDigest)

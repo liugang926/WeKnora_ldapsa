@@ -11,9 +11,11 @@ import (
 // PriorGalleryReader reads only the admitted original matching the current
 // node. Its snapshots are consulted after the upstream document itself was
 // read successfully, and only when native media is incomplete.
-type PriorGalleryReader func(context.Context, string, string, string) (string, []types.ImageRef, error)
-type priorGalleryKey struct{}
-type priorGalleryPublication string
+type (
+	PriorGalleryReader      func(context.Context, string, string, string) (string, []types.ImageRef, error)
+	priorGalleryKey         struct{}
+	priorGalleryPublication string
+)
 
 // WithPriorGalleryReader installs a source-scoped verified publication reader.
 func WithPriorGalleryReader(ctx context.Context, read PriorGalleryReader) context.Context {
