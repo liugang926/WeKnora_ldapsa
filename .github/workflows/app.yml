@@ -261,8 +261,8 @@ jobs:
           go build ./cmd/server
           go build -tags sqlite_fts5 -o /tmp/weknora-lite ./cmd/server
 
-  platform-checks:
-    name: Race, desktop and lite compatibility
+  race-and-lite:
+    name: Race and lite smoke tests
     runs-on: ubuntu-latest
     timeout-minutes: 120
     services: *app_integration_services
@@ -282,9 +282,33 @@ jobs:
             ./internal/agent/... \
             ./internal/im/...
 
+      - name: Lite mode end-to-end smoke test
+        run: go test -v -race -tags sqlite_fts5 -count=1 ./tests/lite_smoke/...
+
+  platform-checks:
+    name: Race, desktop and lite compatibility
+    needs: race-and-lite
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services: *app_integration_services
+    env: *app_integration_env
+    steps:
+      - uses: actions/checkout@v6
+      - name: Reserve disk space for desktop and cross-compilation caches
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk /usr/local/.ghcup
+          df -h .
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - *prepare_app_databases
       - name: Desktop and cross-platform sandbox checks
         shell: bash
+        env:
+          GOFLAGS: -p=2
         run: |
+          set -x
           go vet -tags "desktop,sqlite_fts5" ./internal/container ./internal/application/service ./cmd/desktop
           go test -tags "desktop,sqlite_fts5" -timeout=75m ./internal/container ./internal/application/service ./cmd/desktop
           go build -tags "desktop,sqlite_fts5" -o /tmp/weknora-desktop ./cmd/desktop
@@ -301,9 +325,6 @@ jobs:
           for pkg in $(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go list ./internal/localsandbox/...); do
             GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c "$pkg" -o /dev/null
           done
-
-      - name: Lite mode end-to-end smoke test
-        run: go test -v -race -tags sqlite_fts5 -count=1 ./tests/lite_smoke/...
 
   source-contracts:
     name: SQLite FTS5 source contracts

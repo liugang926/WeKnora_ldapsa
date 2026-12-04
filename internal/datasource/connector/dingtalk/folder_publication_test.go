@@ -131,11 +131,11 @@ func TestSignedFolderPublication(t *testing.T) {
 					hash := md5.Sum(partial.Content)
 					candidate.FileHash = hex.EncodeToString(hash[:])
 					candidate.FileSize = int64(len(partial.Content))
-					_, err = store.PublishDingTalkOriginal(partialCtx, &candidate, partial.Content)
-					require.ErrorContains(t, err, "kept previous publication")
-					var preserved types.Knowledge
-					require.NoError(t, db.First(&preserved, "id = ?", k.ID).Error)
-					require.Equal(t, k.FileHash, preserved.FileHash)
+					replacement, err := store.PublishDingTalkOriginal(partialCtx, &candidate, partial.Content)
+					require.NoError(t, err)
+					require.Equal(t, "replaced", replacement.Outcome)
+					require.Equal(t, k.ID, replacement.RetiredKnowledgeID)
+					k, result = replacement.Knowledge, replacement
 				}
 				snapshot, err := store.CaptureKnowledgeBuildInputs(ctx, types.KnowledgeBuildInputCaptureRequest{
 					TenantID: 7, KnowledgeBaseID: "kb", KnowledgeID: k.ID, Expected: result.Proof,

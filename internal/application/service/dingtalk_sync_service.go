@@ -299,6 +299,7 @@ func (s *DataSourceService) processDingTalkSync(
 	// the (potentially hour-long) download phase. The values only wrap the
 	// existing context chain; cancellation semantics are unchanged.
 	ctx = dingtalk.WithMediaTokenProvider(ctx, s.mediaTokenForFetch(ds))
+	ctx = dingtalk.WithPriorGalleryReader(ctx, knowledge.priorDingTalkGallery(s.sourceInputs, kb))
 	ctx = datasource.WithFetchProgress(ctx, progress.reportFetch)
 	full, tombstones, err := s.sourceInputs.DingTalkRefetchState(ctx)
 	if err != nil {

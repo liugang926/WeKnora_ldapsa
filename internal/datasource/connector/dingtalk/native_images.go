@@ -225,9 +225,36 @@ func renderFetchedADOC(
 		data, n.err = adocmedia.EncodeLimited(rendered.Markdown, n.data, int(n.limit))
 	}
 	incomplete := n != nil && n.err != nil
+	var priorDigest string
 	if incomplete {
+		var galleryWarning string
+		if read, ok := ctx.Value(priorGalleryKey{}).(PriorGalleryReader); ok {
+			digest, previous, err := read(ctx, doc.ID, workspaceID, sourceResourceID)
+			if err != nil {
+				return types.FetchedItem{}, err
+			}
+			priorDigest = digest
+			if digest != "" && previous == nil {
+				galleryWarning = "previous_gallery_scope_changed"
+			}
+			if len(previous) > 0 || len(n.data) > 0 {
+				var limited bool
+				data, limited, err = historicalGallery(rendered.Markdown, n, previous)
+				if err != nil {
+					return types.FetchedItem{}, err
+				}
+				if limited {
+					galleryWarning = "previous_gallery_budget_exceeded"
+				}
+			}
+		}
 		// Strip even successful image references when falling back to plain Markdown.
-		rendered = renderDocumentWithImages(doc.title(), blocks, &nativeImages{omit: true}, doc.ID)
+		if data == nil {
+			rendered = renderDocumentWithImages(doc.title(), blocks, &nativeImages{omit: true}, doc.ID)
+		}
+		if galleryWarning != "" {
+			rendered.UnknownTypes = append(rendered.UnknownTypes, galleryWarning)
+		}
 		rendered.UnknownTypes = append(rendered.UnknownTypes, "image_import_incomplete")
 		reason := "image_import_incomplete"
 		if errors.Is(n.err, ErrNativeMediaAuthorization) {
@@ -237,12 +264,15 @@ func renderFetchedADOC(
 		common.PipelineWarn(ctx, "DingTalkConnector", "native_images_omitted", map[string]interface{}{
 			"node_id": doc.ID, "reason": reason, "occurrences": n.occurrences,
 		})
-		if int64(len(rendered.Markdown)) > n.limit {
+		if data == nil && int64(len(rendered.Markdown)) > n.limit {
 			return types.FetchedItem{}, errDocumentTooLarge
 		}
 	}
 	warnUnknownBlockTypes(ctx, doc, rendered)
 	item := fetchedDocument(sourceResourceID, workspaceID, doc, rendered, folders)
+	if priorDigest != "" {
+		item.OriginalArtifact = priorGalleryPublication(priorDigest)
+	}
 	if incomplete {
 		item.Metadata[adocmedia.IncompleteMetadata] = "true"
 		item.Metadata["adoc_images_omitted"] = strconv.Itoa(n.occurrences)
