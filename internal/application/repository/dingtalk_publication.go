@@ -179,7 +179,7 @@ func (s *KnowledgeInputProvenanceStore) PublishDingTalkOriginal(
 			if _, err := loadDingTalkPublishedOriginal(tx, old); err != nil {
 				return err
 			}
-			preserved := artifact.Metadata["adoc_preserved_publication_digest"] == old.ItemDigest && old.ItemDigest != ""
+			preserved := artifact.Fact.PreservedPublicationDigest == old.ItemDigest && old.ItemDigest != ""
 			if artifact.Metadata[adocmedia.IncompleteMetadata] == "true" && old.ItemDigest != artifact.Fact.ItemDigest && !preserved {
 				// An earlier plain Markdown publication may contain no gallery media
 				// at all. A failed image fetch must not freeze its text indefinitely.
