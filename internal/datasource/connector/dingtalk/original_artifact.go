@@ -51,6 +51,7 @@ func VerifyOriginalFetchedArtifactForInvocation(
 type OriginalFetchedArtifactInput struct {
 	WorkspaceID, DocumentID, ResourceID, Revision  string
 	ArtifactSHA256, ItemDigest, SourceConfigDigest string
+	PreservedPublicationDigest                     string `json:",omitempty"`
 }
 
 func artifactHash(body []byte) string {
@@ -112,10 +113,12 @@ func sealFetchedArtifact(
 		return
 	}
 	invocation, _ := ctx.Value(originalFetchInvocationKey{}).(*OriginalFetchInvocation)
+	prior, _ := item.OriginalArtifact.(priorGalleryPublication)
 	item.OriginalArtifact = originalFetchedArtifact{input: OriginalFetchedArtifactInput{
 		WorkspaceID: scope.Reference.WorkspaceID, DocumentID: document.ID,
 		ResourceID: scope.ResourceID, Revision: document.revision(),
 		ArtifactSHA256: artifactHash(item.Content), ItemDigest: artifactHash(encoded), SourceConfigDigest: configDigest,
+		PreservedPublicationDigest: string(prior),
 	}, invocation: invocation}
 }
 
