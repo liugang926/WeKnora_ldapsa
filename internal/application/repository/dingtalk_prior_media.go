@@ -72,7 +72,10 @@ func (s *KnowledgeInputProvenanceStore) PriorDingTalkMedia(
 		}
 		if fact.WorkspaceID != workspace || fact.ResourceID != resource ||
 			dingtalk.VerifyOriginalArtifactConfiguration(cfg, fact) != nil {
-			return ErrKnowledgeInputChanged
+			// The publication identity is verified, but this fetch may no longer
+			// reuse its bytes. Return only the compare-and-swap fence.
+			prior = &DingTalkPriorMedia{ItemDigest: p.ItemDigest}
+			return nil
 		}
 		prior = &DingTalkPriorMedia{FilePath: k.FilePath, SHA256: fact.ArtifactSHA256, ItemDigest: fact.ItemDigest}
 		return nil

@@ -58,3 +58,63 @@ func TestPriorGalleryRetainsFreshBodyAndDeduplicatesRetries(t *testing.T) {
 		priorDigest = digest
 	}
 }
+
+func TestPriorGalleryUnionRespectsLimitsAndLeavesNoDanglingReferences(t *testing.T) {
+	var base bytes.Buffer
+	require.NoError(t, png.Encode(&base, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+	var prior []types.ImageRef
+	for i := range adocmedia.MaxImages {
+		data := append(bytes.Clone(base.Bytes()), byte(i))
+		img, err := adocmedia.ImageRef(data)
+		require.NoError(t, err)
+		prior = append(prior, img)
+	}
+	current, err := adocmedia.ImageRef(base.Bytes())
+	require.NoError(t, err)
+	fresh := &nativeImages{
+		limit:  adocmedia.MaxBundleBytes,
+		byPath: map[string]bool{current.OriginalRef: true},
+		data:   [][]byte{current.ImageData},
+	}
+	markdown := "new text\n![image](" + current.OriginalRef + ")"
+	data, limited, err := historicalGallery(markdown, fresh, prior)
+	require.NoError(t, err)
+	require.True(t, limited)
+	bundle, err := adocmedia.Decode(data)
+	require.NoError(t, err)
+	require.Len(t, bundle.ImageRefs, adocmedia.MaxImages)
+	require.Contains(t, bundle.MarkdownContent, "new text")
+	require.NotContains(t, bundle.MarkdownContent, current.OriginalRef)
+	require.Equal(t, adocmedia.MaxImages, strings.Count(bundle.MarkdownContent, "!["))
+	retry, _, err := historicalGallery(markdown, fresh, bundle.ImageRefs)
+	require.NoError(t, err)
+	require.Equal(t, data, retry)
+
+	// Lowering the source limit can leave room for text only.
+	fresh.limit = int64(len(markdown) + len(current.ImageData))
+	data, limited, err = historicalGallery(markdown, fresh, prior)
+	require.NoError(t, err)
+	require.True(t, limited)
+	require.Nil(t, data)
+}
+
+func TestPreviousGalleryScopeChangePublishesCurrentTextOnly(t *testing.T) {
+	ctx, invocation := BeginOriginalFetch(context.Background())
+	ctx = WithPriorGalleryReader(ctx, func(context.Context, string, string, string) (string, []types.ImageRef, error) {
+		return "previous-digest", nil, nil
+	})
+	api := documentImagesAPI{get: func(imageLocation, int64) ([]byte, error) { return nil, errors.New("unavailable") }}
+	blocks := []json.RawMessage{
+		rawJSON(`{"blockType":"paragraph","children":[{"elementType":"text","text":"refetched body"}]}`),
+		rawJSON(`{"blockType":"image","image":{"resourceId":"unavailable"}}`),
+	}
+	item, err := renderFetchedADOC(ctx, api, "scope", "space", node{ID: "doc"}, nil, blocks)
+	require.NoError(t, err)
+	require.Contains(t, string(item.Content), "refetched body")
+	require.NotContains(t, string(item.Content), "![")
+	require.Contains(t, item.Metadata["unknown_block_types"], "previous_gallery_scope_changed")
+	sealFetchedArtifact(ctx, &item, syncScope{ResourceID: "scope", Reference: resourceReference{WorkspaceID: "space"}}, node{ID: "doc"}, "config")
+	proof, err := VerifyOriginalFetchedArtifactForInvocation(invocation, &item)
+	require.NoError(t, err)
+	require.Equal(t, "previous-digest", proof.PreservedPublicationDigest)
+}

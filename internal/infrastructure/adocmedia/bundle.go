@@ -62,11 +62,17 @@ func Encode(text string, images [][]byte) ([]byte, error) {
 	return EncodeLimited(text, images, MaxBundleBytes)
 }
 
+// FitsBundle reports whether the text and image records fit the encoded bundle.
+// recordsBytes includes the four-byte length of each image record.
+func FitsBundle(textBytes, recordsBytes, imageCount, limit int) bool {
+	return textBytes <= maxTextBytes && imageCount <= MaxImages &&
+		len(magic)+4+textBytes+recordsBytes <= min(limit, MaxBundleBytes)
+}
+
 // EncodeLimited includes text and all framing in the per-document ceiling.
 func EncodeLimited(text string, images [][]byte, limit int) ([]byte, error) {
 	limit = min(limit, MaxBundleBytes)
-	if len(text)+len(magic)+4 > limit || len(text) > maxTextBytes ||
-		!utf8.ValidString(text) || len(images) > MaxImages {
+	if !FitsBundle(len(text), 0, len(images), limit) || !utf8.ValidString(text) {
 		return nil, errInvalid
 	}
 	size := len(magic) + 4 + len(text)

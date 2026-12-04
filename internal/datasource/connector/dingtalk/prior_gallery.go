@@ -22,28 +22,58 @@ func WithPriorGalleryReader(ctx context.Context, read PriorGalleryReader) contex
 
 // Build a clearly separated historical gallery. Old bundle records identify
 // image bytes by hash and cannot identify their current position upstream.
-func historicalGallery(markdown string, fresh *nativeImages, previous []types.ImageRef) ([]byte, error) {
-	var out strings.Builder
-	out.WriteString(markdown)
-	images := append([][]byte(nil), fresh.data...)
-	seen := make(map[string]bool, len(previous)+len(fresh.byPath))
-	for path := range fresh.byPath {
-		seen[path] = true
-	}
-	added := false
-	for _, img := range previous {
-		if seen[img.OriginalRef] {
-			continue
+func historicalGallery(markdown string, fresh *nativeImages, previous []types.ImageRef) ([]byte, bool, error) {
+	const heading = "\n\n## 上次同步保留的图片\n\n本次未能取回全部原图。以下为上个已发布版本的图片。\n"
+	var historical strings.Builder
+	var images [][]byte
+	retained := make(map[string]bool)
+	recordsBytes := 0
+	limited := false
+	add := func(img types.ImageRef, old bool) {
+		if retained[img.OriginalRef] {
+			return
 		}
-		if !added {
-			out.WriteString("\n\n## 上次同步保留的图片\n\n本次未能取回全部原图。以下为上个已发布版本的图片。\n")
-			added = true
+		var label string
+		if old && !fresh.byPath[img.OriginalRef] {
+			label = "\n![上次同步保留的图片](" + img.OriginalRef + ")\n"
+			if historical.Len() == 0 {
+				label = heading + label
+			}
 		}
-		out.WriteString("\n![上次同步保留的图片](")
-		out.WriteString(img.OriginalRef)
-		out.WriteString(")\n")
-		seen[img.OriginalRef] = true
+		recordBytes := 4 + len(img.ImageData)
+		textBytes := len(markdown) + historical.Len() + len(label)
+		if !adocmedia.FitsBundle(textBytes, recordsBytes+recordBytes, len(images)+1, int(fresh.limit)) {
+			limited = true
+			return
+		}
+		historical.WriteString(label)
+		retained[img.OriginalRef] = true
 		images = append(images, img.ImageData)
+		recordsBytes += recordBytes
 	}
-	return adocmedia.EncodeLimited(out.String(), images, int(fresh.limit))
+	// Consider already published images first. Equal hashes share a single
+	// record, and matching current references retain their inline positions.
+	for _, img := range previous {
+		add(img, true)
+	}
+	var replacements []string
+	for _, data := range fresh.data {
+		img, err := adocmedia.ImageRef(data)
+		if err != nil {
+			return nil, false, err
+		}
+		add(img, false)
+		if !retained[img.OriginalRef] {
+			replacements = append(replacements, "![image]("+img.OriginalRef+")", "")
+		}
+	}
+	if len(images) == 0 {
+		// The caller rerenders text without any local image references.
+		return nil, limited, nil
+	}
+	if len(replacements) != 0 {
+		markdown = strings.NewReplacer(replacements...).Replace(markdown)
+	}
+	data, err := adocmedia.EncodeLimited(markdown+historical.String(), images, int(fresh.limit))
+	return data, limited, err
 }

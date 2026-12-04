@@ -227,22 +227,33 @@ func renderFetchedADOC(
 	incomplete := n != nil && n.err != nil
 	var priorDigest string
 	if incomplete {
+		var galleryWarning string
 		if read, ok := ctx.Value(priorGalleryKey{}).(PriorGalleryReader); ok {
 			digest, previous, err := read(ctx, doc.ID, workspaceID, sourceResourceID)
 			if err != nil {
 				return types.FetchedItem{}, err
 			}
-			if len(previous) > 0 {
-				data, err = historicalGallery(rendered.Markdown, n, previous)
+			priorDigest = digest
+			if digest != "" && previous == nil {
+				galleryWarning = "previous_gallery_scope_changed"
+			}
+			if len(previous) > 0 || len(n.data) > 0 {
+				var limited bool
+				data, limited, err = historicalGallery(rendered.Markdown, n, previous)
 				if err != nil {
 					return types.FetchedItem{}, err
 				}
-				priorDigest = digest
+				if limited {
+					galleryWarning = "previous_gallery_budget_exceeded"
+				}
 			}
 		}
 		// Strip even successful image references when falling back to plain Markdown.
 		if data == nil {
 			rendered = renderDocumentWithImages(doc.title(), blocks, &nativeImages{omit: true}, doc.ID)
+		}
+		if galleryWarning != "" {
+			rendered.UnknownTypes = append(rendered.UnknownTypes, galleryWarning)
 		}
 		rendered.UnknownTypes = append(rendered.UnknownTypes, "image_import_incomplete")
 		reason := "image_import_incomplete"
@@ -253,7 +264,7 @@ func renderFetchedADOC(
 		common.PipelineWarn(ctx, "DingTalkConnector", "native_images_omitted", map[string]interface{}{
 			"node_id": doc.ID, "reason": reason, "occurrences": n.occurrences,
 		})
-		if int64(len(rendered.Markdown)) > n.limit {
+		if data == nil && int64(len(rendered.Markdown)) > n.limit {
 			return types.FetchedItem{}, errDocumentTooLarge
 		}
 	}

@@ -21,6 +21,9 @@ func (s *knowledgeService) priorDingTalkGallery(
 		if err != nil || prior == nil {
 			return "", nil, err
 		}
+		if prior.FilePath == "" && prior.SHA256 == "" {
+			return prior.ItemDigest, nil, nil
+		}
 		r, err := s.resolveFileServiceForPath(ctx, kb, prior.FilePath).GetFile(ctx, prior.FilePath)
 		if err != nil {
 			return "", nil, err
