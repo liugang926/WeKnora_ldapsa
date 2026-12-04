@@ -168,14 +168,6 @@ func (s *KnowledgeInputProvenanceStore) PublishDingTalkOriginal(
 		found := err == nil
 		var oldKnowledge types.Knowledge
 		if found && !old.Tombstone {
-			if artifact.Metadata[adocmedia.IncompleteMetadata] == "true" && old.ItemDigest != artifact.Fact.ItemDigest {
-				for _, warning := range strings.Split(artifact.Metadata["unknown_block_types"], ",") {
-					if warning == "image_authorized_reader_required" {
-						return ErrDingTalkMediaAuthorization
-					}
-				}
-				return ErrDingTalkMediaIncomplete
-			}
 			if err := tx.Where("id = ? AND tenant_id = ? AND knowledge_base_id = ?",
 				old.KnowledgeID,
 				f.Tenant,
@@ -186,6 +178,29 @@ func (s *KnowledgeInputProvenanceStore) PublishDingTalkOriginal(
 			// A failed legacy reparse can leave its generated material inconsistent.
 			if _, err := loadDingTalkPublishedOriginal(tx, old); err != nil {
 				return err
+			}
+			preserved := artifact.Metadata["adoc_preserved_publication_digest"] == old.ItemDigest && old.ItemDigest != ""
+			if artifact.Metadata[adocmedia.IncompleteMetadata] == "true" && old.ItemDigest != artifact.Fact.ItemDigest && !preserved {
+				// An earlier plain Markdown publication may contain no gallery media
+				// at all. A failed image fetch must not freeze its text indefinitely.
+				var existingImages int64
+				if oldKnowledge.FileType == "md" {
+					err := tx.Model(&types.Chunk{}).Where(
+						"knowledge_id = ? AND image_info IS NOT NULL AND TRIM(image_info) NOT IN ('', '[]', 'null')",
+						oldKnowledge.ID,
+					).Limit(1).Select("1").Scan(&existingImages).Error
+					if err != nil {
+						return err
+					}
+				}
+				if oldKnowledge.FileType != "md" || existingImages != 0 {
+					for _, warning := range strings.Split(artifact.Metadata["unknown_block_types"], ",") {
+						if warning == "image_authorized_reader_required" {
+							return ErrDingTalkMediaAuthorization
+						}
+					}
+					return ErrDingTalkMediaIncomplete
+				}
 			}
 			if old.ItemDigest == artifact.Fact.ItemDigest {
 				a, _, lineage, err := s.admissionInTx(tx, &oldKnowledge, nil)
