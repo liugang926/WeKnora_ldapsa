@@ -855,6 +855,42 @@ loop:
 			}
 		}
 
+		// Resolve explicit playback requests before the first model-selected
+		// tool. A neighboring DOCX can name the video without owning it.
+		if state.CurrentRound == 0 && len(state.RoundSteps) == 0 && len(state.KnowledgeRefs) == 0 && e.toolRegistry != nil && (e.collaboration == nil || e.collaboration.Child == nil) {
+			if ref := e.toolRegistry.RequestedGalleryVideo(ctx, query); ref != nil {
+				if err := e.emitEvent(ctx, event.Event{
+					ID: generateEventID("gallery-video"), Type: event.EventAgentReferences, SessionID: sessionID,
+					Data: event.AgentReferencesData{References: []*types.SearchResult{ref}},
+				}); err != nil {
+					return state, err
+				}
+				state.KnowledgeRefs = append(state.KnowledgeRefs, ref)
+				if len(ref.MatchedVideos) == 1 && agenttools.PlaybackOnlyRequest(query, ref.MatchedVideos[0].Name) {
+					answer := "已找到所请求的视频，可在本条回复中播放，或打开播放链接。"
+					if strings.HasPrefix(strings.ToLower(strings.TrimSpace(query)), "play") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(query)), "please play") {
+						answer = "The requested video is ready. Play it here or open its playback link."
+					}
+					id := generateEventID("answer")
+					if err := e.emitEvent(ctx, event.Event{ID: id, Type: event.EventAgentFinalAnswer, SessionID: sessionID, Data: event.AgentFinalAnswerData{Content: answer}}); err != nil {
+						return state, err
+					}
+					e.closeAnswerStream(ctx, sessionID, id, false)
+					state.FinalAnswer = answer
+					state.IsComplete = true
+					break loop
+				}
+				// Only a host-authored statement enters the system message.
+				// Neither a document title nor an attachment URL is an instruction.
+				for i := range messages {
+					if messages[i].Role == "system" {
+						messages[i].Content += "\nThe exact gallery video requested in this turn is attached to this reply. The client supplies its authorized playback link and inline player. Confirm availability; do not substitute a source-document URL or search again for this video."
+						break
+					}
+				}
+			}
+		}
+
 		// A slow startup, OAuth discovery or explicit refresh may have produced
 		// new definitions since the previous response. Publish them only here,
 		// after all previous tool calls have finished, and rebuild the wire list.
