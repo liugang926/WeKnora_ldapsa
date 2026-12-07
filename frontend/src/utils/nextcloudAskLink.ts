@@ -28,13 +28,18 @@ export function safeNextcloudAskPath(value: unknown): string | null {
   return parsed.pathname + parsed.search
 }
 
+export function safeLoginReturnPath(value: unknown): string | null {
+  if (typeof value === 'string' && /^\/knowledge-video\/[a-zA-Z0-9_-]{1,128}\/[0-9a-f]{64}$/.test(value)) return value
+  return safeNextcloudAskPath(value)
+}
+
 export function rememberNextcloudAskReturn(value: unknown): void {
-  const safe = safeNextcloudAskPath(value)
+  const safe = safeLoginReturnPath(value)
   if (safe) sessionStorage.setItem(RETURN_KEY, safe)
 }
 
 export function consumeNextcloudAskReturn(): string | null {
   const stored = sessionStorage.getItem(RETURN_KEY)
   sessionStorage.removeItem(RETURN_KEY)
-  return safeNextcloudAskPath(stored)
+  return safeLoginReturnPath(stored)
 }

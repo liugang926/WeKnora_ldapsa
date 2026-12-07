@@ -630,6 +630,7 @@ func (s *agentService) registerMCPTools(
 		if err != nil {
 			logger.Warnf(ctx, "Failed to register MCP directory: %v", err)
 		} else {
+			tools.ConfigureAttachmentGallery(toolRegistry, config.SearchTargets, s.knowledgeService)
 			logger.Infof(ctx, "Registered %d MCP service(s) for on-demand discovery", registered)
 		}
 	}

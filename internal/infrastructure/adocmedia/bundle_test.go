@@ -21,3 +21,22 @@ func TestMalformedBundleIsRejected(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestBundleCapacityRequiresExplicitLimit(t *testing.T) {
+	// Reuse one buffer so the rejected cases do not allocate a full snapshot.
+	record := make([]byte, MaxImageBytes)
+	records := make([][]byte, 13)
+	for i := range records {
+		records[i] = record
+	}
+	_, err := Encode("", records)
+	require.Error(t, err)
+	_, err = EncodeLimited("", records, 128<<20)
+	require.Error(t, err)
+	buf, err := EncodeLimited("", records, 160<<20)
+	require.NoError(t, err)
+	require.Greater(t, len(buf), 128<<20)
+	require.LessOrEqual(t, len(buf), MaxBundleBytes)
+	_, err = EncodeLimited("", append(records, record, record, record), 256<<20)
+	require.Error(t, err)
+}

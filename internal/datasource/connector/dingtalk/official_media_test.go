@@ -139,3 +139,56 @@ func TestOfficialMediaRejectsForeignNodeAndStorageHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestOfficialCompleteContentIsBoundToRequestedNode(t *testing.T) {
+	for _, node := range []string{"source-node", "other-node", ""} {
+		m := newOfficialMedia("source-node", "test-token")
+		m.http.Transport = officialTestTransport(func(req *http.Request) (*http.Response, error) {
+			var rpc struct {
+				Params struct {
+					Name      string
+					Arguments map[string]string
+				}
+			}
+			if err := json.NewDecoder(req.Body).Decode(&rpc); err != nil {
+				t.Fatal(err)
+			}
+			if rpc.Params.Name != "get_document_content" || rpc.Params.Arguments["nodeId"] != m.nodeID || rpc.Params.Arguments["format"] != "jsonml" {
+				t.Fatal("unexpected complete document request")
+			}
+			body, _ := json.Marshal(map[string]any{"id": 3, "jsonrpc": "2.0", "result": map[string]any{"structuredContent": map[string]any{"nodeId": node, "success": true, "jsonml": "test-content"}}})
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+		})
+		content, err := m.completeContent(context.Background())
+		if node == m.nodeID {
+			if err != nil || string(content) != "test-content" {
+				t.Fatal("failed to read bound content")
+			}
+		} else if err == nil || len(content) > 0 {
+			t.Fatal("accepted content for a different node")
+		}
+	}
+}
+
+func TestElementJSONCannotSupplyTrustedAttachmentID(t *testing.T) {
+	var loc imageLocation
+	if err := json.Unmarshal([]byte(`{"officialID":"other-file","officialInline":true}`), &loc); err != nil {
+		t.Fatal(err)
+	}
+	if loc.officialID != "" || loc.officialInline {
+		t.Fatal("untrusted attachment binding")
+	}
+}
+
+func TestMissingResourceCannotUseAnotherImage(t *testing.T) {
+	const first = "/core/api/resources/img/a"
+	const second = "/core/api/resources/img/b"
+	m := newOfficialMedia("node", "grant")
+	m.refs = map[string]string{first: "id-a"}
+	m.missing = true
+	// Even when source A occurs twice, B cannot acquire A's resource.
+	u, err := m.resolve(context.Background(), second)
+	if err != errNeedsComplete || u != "" {
+		t.Fatal("missing image did not require authoritative source")
+	}
+}

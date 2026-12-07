@@ -131,6 +131,7 @@ type (
 // Only its server snapshots mutate; the executable registry stays fixed.
 // No credential-bearing service object is serialized to the model.
 type MCPCatalog struct {
+	gallery                      *attachmentGallery
 	transport                    *mcp.MCPManager
 	independentTransportVerifier func(context.Context) error
 	sourceDescribed              sync.Map

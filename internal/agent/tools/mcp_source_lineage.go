@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"sort"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -365,8 +366,23 @@ func (t *MCPCallTool) ExecuteSourceLineage(ctx context.Context,
 	if t.catalog.verifyOwnedTool(current, tool) != nil {
 		return nil, ErrToolSourceLineageUnavailable
 	}
-	described, ok := t.catalog.sourceDescribed.Load(mcpToolRef(tool))
-	if !ok || described != mcpSourceDigest(tool) {
+	ref := mcpToolRef(tool)
+	described, ok := t.catalog.sourceDescribed.Load(ref)
+	if !ok {
+		// Session history can advertise a tool_ref, but only describe in the
+		// current turn binds the authorized directory and service configuration.
+		_, fromHistory := t.catalog.historyRefs.Load(ref)
+		meta, _ := ToolExecFromContext(ctx)
+		if fromHistory && (meta == nil || meta.Answered == nil) {
+			result, failure := mcpDiscoveryFailure(fmt.Errorf(
+				"describe this tool again with discover_mcp_tools(mode=\"describe\", server_id=%q, tool_name=%q), "+
+					"then retry with the returned tool_ref", tool.service.ID, tool.mcpTool.Name,
+			), "describe_required")
+			return mcpSourceResult(current, execution, result, failure)
+		}
+		return nil, ErrToolSourceLineageUnavailable
+	}
+	if described != mcpSourceDigest(tool) {
 		return nil, ErrToolSourceLineageUnavailable
 	}
 	execution.target = append([]byte(nil), tool.sourceSnapshot...)
@@ -374,7 +390,7 @@ func (t *MCPCallTool) ExecuteSourceLineage(ctx context.Context,
 	if t.catalog.verifyOwnedTool(current, tool) != nil {
 		return nil, ErrToolSourceLineageUnavailable
 	}
-	return mcpSourceResult(current, execution, result, err)
+	return mcpVideoSourceResult(current, execution, tool, result, err)
 }
 
 // ExecuteSourceLineage executes the tool through its typed source-input boundary.
@@ -400,5 +416,5 @@ func (t *MCPRegisteredTool) ExecuteSourceLineage(ctx context.Context,
 	if t.catalog.verifyOwnedTool(current, t.MCPTool) != nil {
 		return nil, ErrToolSourceLineageUnavailable
 	}
-	return mcpSourceResult(current, execution, result, err)
+	return mcpVideoSourceResult(current, execution, t.MCPTool, result, err)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -24,6 +25,46 @@ type videoAttachment struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	resource string
+}
+
+// Existing synced documents name attachments in Markdown. Bind only the exact
+// generated attachment label in the retrieved passage to a unique entry in
+// that document's manifest. Mentions of a filename elsewhere are not hits.
+var galleryAttachmentLabel = regexp.MustCompile(`(?m)(?:^|[|])\s*Attachment: ([^\n]*?) · \[(?:在钉钉查看视频附件|打开钉钉原文查看附件)\]\(https://alidocs\.dingtalk\.com/i/nodes/`)
+var galleryAttachmentSize = regexp.MustCompile(` \([0-9]+\.[0-9] (?:B|KB|MB|GB|TB)\)$`)
+
+func MatchedGalleryVideos(channel string, metadata map[string]string, passage string) []types.MatchedVideo {
+	manifest := metadata[videoManifestKey]
+	if channel != types.ChannelDingtalk || manifest == "" || !strings.Contains(passage, "Attachment: ") {
+		return nil
+	}
+	var videos []types.MatchedVideo
+	if json.Unmarshal([]byte(manifest), &videos) != nil {
+		return nil
+	}
+	byLabel := make(map[string]types.MatchedVideo)
+	for _, v := range videos {
+		raw, err := hex.DecodeString(v.ID)
+		if err != nil || len(raw) != 32 || v.Name == "" {
+			continue
+		}
+		label := escapeText(v.Name)
+		if old, found := byLabel[label]; found && old.ID != v.ID {
+			byLabel[label] = types.MatchedVideo{} // ambiguous even when another row follows
+		} else {
+			byLabel[label] = v
+		}
+	}
+	var matches []types.MatchedVideo
+	seen := make(map[string]bool)
+	for _, label := range galleryAttachmentLabel.FindAllStringSubmatch(passage, -1) {
+		v := byLabel[galleryAttachmentSize.ReplaceAllString(label[1], "")]
+		if v.ID != "" && !seen[v.ID] {
+			matches = append(matches, v)
+			seen[v.ID] = true
+		}
+	}
+	return matches
 }
 
 func galleryVideo(a attachmentBlock) (videoAttachment, bool) {

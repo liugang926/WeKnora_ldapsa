@@ -1511,6 +1511,7 @@ func (e *AgentEngine) runRoundTools(
 	suspended := e.executeToolCalls(ctx, response, step, state.CurrentRound, sessionID, assistantMessageID)
 	e.endRound()
 	step.BackgroundSeenIDs = e.takeBackgroundSeen()
+	e.publishVideoReferences(ctx, state, step, sessionID)
 	if suspended == nil {
 		return false
 	}
@@ -1521,6 +1522,53 @@ func (e *AgentEngine) runRoundTools(
 	state.Suspended = suspended
 	state.SuspendedStep = step
 	return true
+}
+
+// Keep only references supplied by trusted tool adapters. The same search can
+// be retried across rounds; a video document pair is published once per turn.
+func (e *AgentEngine) publishVideoReferences(ctx context.Context, state *types.AgentState, step *types.AgentStep, sessionID string) {
+	type videoKey struct{ document, video string }
+	seen := make(map[videoKey]bool)
+	for _, ref := range state.KnowledgeRefs {
+		if ref == nil {
+			continue
+		}
+		for _, v := range ref.MatchedVideos {
+			seen[videoKey{ref.KnowledgeID, v.ID}] = true
+		}
+	}
+	for _, tc := range step.ToolCalls {
+		if tc.Result == nil || !tc.Result.Success || len(tc.Result.VideoReferences) == 0 {
+			continue
+		}
+		var added []*types.SearchResult
+		for _, ref := range tc.Result.VideoReferences {
+			if ref == nil || ref.KnowledgeID == "" {
+				continue
+			}
+			copy := *ref
+			copy.MatchedVideos = nil
+			for _, v := range ref.MatchedVideos {
+				key := videoKey{ref.KnowledgeID, v.ID}
+				if !seen[key] {
+					seen[key] = true
+					copy.MatchedVideos = append(copy.MatchedVideos, v)
+				}
+			}
+			if len(copy.MatchedVideos) > 0 {
+				added = append(added, &copy)
+			}
+		}
+		if len(added) == 0 {
+			continue
+		}
+		if err := e.emitEvent(ctx, event.Event{ID: tc.ID + "-video-references", Type: event.EventAgentReferences, SessionID: sessionID,
+			SourceLineage: tc.Result.SourceLineage,
+			Data:          event.AgentReferencesData{References: added, Iteration: step.Iteration}}); err != nil {
+			return
+		}
+		state.KnowledgeRefs = append(state.KnowledgeRefs, added...)
+	}
 }
 
 // answersWithPageButtons reports whether a reply wrote its answer and only
