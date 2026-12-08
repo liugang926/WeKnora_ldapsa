@@ -1078,6 +1078,8 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	streamCtx.streamHandler = h.setupStreamHandler(asyncCtx, reqCtx.sessionID, reqCtx.assistantMessage.ID,
 		reqCtx.requestID, reqCtx.session.TenantID, reqCtx.receivedAt, reqCtx.assistantMessage, eventBus, reqCtx.resume)
 
+	streamCtx.streamHandler.embedVideoPlaybackGuidance = embedVideoGuidanceEnabled(reqCtx.ctx, reqCtx.customAgent)
+
 	// Generate title if needed
 	if generateTitle && reqCtx.session.Title == "" {
 		// Use the same model as the conversation for title generation

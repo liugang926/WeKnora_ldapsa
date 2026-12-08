@@ -25,6 +25,7 @@ func TestMatchedVideoCompletionWording(t *testing.T) {
 		msg := &types.Message{ID: "m", Content: tc.input, KnowledgeReferences: refs}
 		stream := &completionEventRecorder{}
 		h := NewAgentStreamHandler(context.Background(), "s", "m", "req", 1, time.Now(), msg, stream, nil, nil, nil, nil)
+		h.embedVideoPlaybackGuidance = true
 		require.NoError(t, h.handleComplete(context.Background(), event.Event{Data: event.AgentCompleteData{MessageID: "m"}}))
 		require.NoError(t, h.publishCompletion(context.Background()))
 		require.Equal(t, msg.Content, stream.events[len(stream.events)-1].Data["final_content"])
@@ -36,4 +37,23 @@ func TestMatchedVideoCompletionWording(t *testing.T) {
 		require.Equal(t, msg.Content, clarifyMatchedVideoPlayback(msg.Content, refs))
 		require.Equal(t, tc.input, clarifyMatchedVideoPlayback(tc.input, nil))
 	}
+}
+
+func TestEmbedVideoGuidanceScope(t *testing.T) {
+	a := &types.CustomAgent{ID: "assistant", TenantID: 1}
+	ch := &types.EmbedChannel{AgentID: a.ID, TenantID: 1, Enabled: true}
+	ctx := context.WithValue(context.Background(), types.EmbedChannelContextKey, ch)
+	require.False(t, embedVideoGuidanceEnabled(ctx, a))
+	a.Config.EmbedVideoPlaybackGuidance = true
+	require.True(t, embedVideoGuidanceEnabled(ctx, a))
+	require.False(t, embedVideoGuidanceEnabled(context.Background(), a))
+	require.False(t, embedVideoGuidanceEnabled(ctx, nil))
+	ch.AgentID = "other"
+	require.False(t, embedVideoGuidanceEnabled(ctx, a))
+	ch.AgentID = a.ID
+	ch.TenantID = 2
+	require.False(t, embedVideoGuidanceEnabled(ctx, a))
+	ch.TenantID = 1
+	ch.Enabled = false
+	require.False(t, embedVideoGuidanceEnabled(ctx, a))
 }

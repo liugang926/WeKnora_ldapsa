@@ -1,10 +1,17 @@
 package session
 
 import (
+	"context"
 	"github.com/Tencent/WeKnora/internal/types"
 	"regexp"
 	"strings"
 )
+
+func embedVideoGuidanceEnabled(ctx context.Context, agent *types.CustomAgent) bool {
+	channel, _ := ctx.Value(types.EmbedChannelContextKey).(*types.EmbedChannel)
+	return agent != nil && agent.Config.EmbedVideoPlaybackGuidance && channel != nil &&
+		channel.Enabled && channel.AgentID == agent.ID && channel.TenantID == agent.TenantID
+}
 
 // clarifyMatchedVideoPlayback adds playback guidance only for videos bound to the final reply.
 func clarifyMatchedVideoPlayback(content string, refs types.References) string {

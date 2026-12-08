@@ -33,17 +33,18 @@ var _ SandboxIDLookup = (*service.PinnedSessionSandbox)(nil)
 // It uses a dedicated EventBus per request to avoid SessionID filtering
 // Events are appended to StreamManager without accumulation
 type AgentStreamHandler struct {
-	ctx                context.Context
-	sessionID          string
-	tenantID           uint64 // Tenant that owns this session; used when persisting skill artifacts.
-	assistantMessageID string
-	requestID          string
-	receivedAt         time.Time // Handler entry timestamp, used for TTFB logging
-	ttfbLogged         bool      // Guards one-shot TTFB log on first answer chunk
-	assistantMessage   *types.Message
-	streamManager      interfaces.StreamManager
-	prefixLineage      *types.SourceLineage
-	completionEvent    *interfaces.StreamEvent // Published only after the final message is persisted.
+	ctx                        context.Context
+	sessionID                  string
+	tenantID                   uint64 // Tenant that owns this session; used when persisting skill artifacts.
+	assistantMessageID         string
+	requestID                  string
+	receivedAt                 time.Time // Handler entry timestamp, used for TTFB logging
+	ttfbLogged                 bool      // Guards one-shot TTFB log on first answer chunk
+	assistantMessage           *types.Message
+	streamManager              interfaces.StreamManager
+	prefixLineage              *types.SourceLineage
+	embedVideoPlaybackGuidance bool
+	completionEvent            *interfaces.StreamEvent // Published only after the final message is persisted.
 	// suspension is set when the run ended waiting on a user prompt. The
 	// message then stays incomplete and the run is resumed later.
 	suspension *types.PromptSuspension
@@ -1163,7 +1164,7 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		}
 	}
 
-	if suspended == nil && data.MessageID == h.assistantMessageID {
+	if h.embedVideoPlaybackGuidance && suspended == nil && data.MessageID == h.assistantMessageID {
 		h.assistantMessage.Content = clarifyMatchedVideoPlayback(h.assistantMessage.Content, h.assistantMessage.KnowledgeReferences)
 	}
 
