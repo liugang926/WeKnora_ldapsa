@@ -419,6 +419,10 @@ func (h *EmbedChannelHandler) CreateEmbedSession(c *gin.Context) {
 		Title:       "",
 		Description: service.EmbedSessionDescription(ch.ID),
 	}
+	// The channel marker is generated here and contains no knowledge text.
+	// The session read path needs its lineage to verify the marker on replay.
+	createdSession.DescriptionSourceLineage, _ = types.NewCompleteSourceLineage()
+	createdSession.TitleSourceLineage, _ = types.NewCompleteSourceLineage()
 	created, err := h.sessionService.CreateSession(ctx, createdSession)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, nil)

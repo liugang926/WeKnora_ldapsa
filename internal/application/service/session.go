@@ -277,7 +277,19 @@ func (s *sessionService) CreateSession(ctx context.Context, session *types.Sessi
 
 	logger.Infof(ctx, "Creating session, tenant ID: %d", session.TenantID)
 
-	if scope, ok := types.IMChannelScopeFromContext(ctx); ok {
+	principal, _ := types.PrincipalFromContext(ctx)
+	if principal.Type == types.PrincipalEmbedChannel {
+		// EmbedAuth and the agent-use policy admit this channel. Its synthetic
+		// user is not a workspace member. Only create the channel's own session.
+		ch, _ := ctx.Value(types.EmbedChannelContextKey).(*types.EmbedChannel)
+		tenantID, _ := types.TenantIDFromContext(ctx)
+		if ch == nil || !ch.Enabled || ch.ID == "" || tenantID != ch.TenantID ||
+			session.TenantID != ch.TenantID || types.PrincipalAuthSourceFromContext(ctx) != types.AuthSourceEmbed ||
+			principal.ID != fmt.Sprintf("%d:%s", ch.TenantID, ch.ID) ||
+			session.Description != EmbedSessionDescription(ch.ID) {
+			return nil, ErrResourceAccessDenied
+		}
+	} else if scope, ok := types.IMChannelScopeFromContext(ctx); ok {
 		if session.TenantID != scope.TenantID {
 			return nil, ErrResourceAccessDenied
 		}

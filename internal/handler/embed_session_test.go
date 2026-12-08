@@ -304,6 +304,9 @@ func TestCreateEmbedSessionSuccess(t *testing.T) {
 	if stub.created == nil || stub.created.Description != service.EmbedSessionDescription(ch.ID) {
 		t.Fatalf("created session marker = %q", stub.created.Description)
 	}
+	if stub.created.DescriptionSourceLineage.RequireComplete() != nil || len(stub.created.DescriptionSourceLineage.Sources) != 0 {
+		t.Fatal("server-generated marker must remain readable when checking the signed session")
+	}
 	if !service.VerifyEmbedSessionHandle(ch, resp.Data.ID, resp.Data.Sig) {
 		t.Fatal("returned sig must verify against created session")
 	}
