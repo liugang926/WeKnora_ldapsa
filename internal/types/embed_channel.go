@@ -9,6 +9,13 @@ import (
 	"gorm.io/gorm"
 )
 
+// EmbedSessionScope contains only identifiers from a verified channel and session handle.
+// It can accompany a detached chat turn without carrying a publishing credential.
+type EmbedSessionScope struct {
+	TenantID                      uint64
+	ChannelID, SessionID, AgentID string
+}
+
 // EmbedChannel publishes an agent chat surface for external websites.
 type EmbedChannel struct {
 	ID                     string         `json:"id"                  gorm:"type:varchar(36);primaryKey"`

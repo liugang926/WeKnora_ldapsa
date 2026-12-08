@@ -68,8 +68,9 @@ var contextCloneAcrossDetach = map[ContextKey]bool{
 
 	// Embed callers: the anonymous visitor id isolates embed OAuth, so losing
 	// it would merge visitors together.
-	EmbedQueryContextKey:   true,
-	EmbedVisitorContextKey: true,
+	EmbedSessionScopeContextKey: true, // the exact session restriction follows the streamed turn
+	EmbedQueryContextKey:        true,
+	EmbedVisitorContextKey:      true,
 
 	// Diagnostics and presentation that background work is expected to keep.
 	// The Langfuse trace in particular must stay alive so the LLM / embedder /

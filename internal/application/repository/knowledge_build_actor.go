@@ -120,6 +120,10 @@ func captureKnowledgeActorSelector(ctx context.Context, admissionID string) (kno
 		return selector, types.ErrSourceLineageUnknown
 	}
 	switch principal.Type {
+	case types.PrincipalEmbedSession:
+		if _, err := verifiedEmbedSessionScope(ctx, selector); err != nil {
+			return selector, err
+		}
 	case types.PrincipalIMUser:
 		if err := validateLiveIMActor(ctx, selector); err != nil {
 			return selector, err
@@ -427,6 +431,9 @@ func (s *KnowledgeInputProvenanceStore) restoreCurrentKnowledgeActor(
 	actor knowledgeBuildActorSelector,
 	executionTenant uint64,
 ) (context.Context, error) {
+	if actor.PrincipalType == types.PrincipalEmbedSession {
+		return s.refreshEmbedSessionActor(ctx, actor, executionTenant)
+	}
 	// A stored IM selector is an identity, never a transferable credential.
 	// Only the authenticated channel's current in-memory grant can refresh it.
 	if actor.PrincipalType == types.PrincipalIMUser {

@@ -713,7 +713,9 @@ func (h *EmbedChannelHandler) ensureEmbedSession(c *gin.Context) error {
 		return apperrors.NewForbiddenError("session signature invalid")
 	}
 	principal := types.EmbedSessionPrincipal(ch.TenantID, ch.ID, sessionID)
-	ctx := c.Request.Context()
+	ctx := context.WithValue(c.Request.Context(), types.EmbedSessionScopeContextKey, types.EmbedSessionScope{
+		TenantID: ch.TenantID, ChannelID: ch.ID, SessionID: sessionID, AgentID: ch.AgentID,
+	})
 	if visitorID := strings.TrimSpace(c.GetHeader(types.EmbedVisitorHeader)); visitorID != "" {
 		if err := types.ValidateEmbedVisitorID(visitorID); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid embed visitor id"})
