@@ -4,7 +4,10 @@ import (
 	"context"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,4 +59,27 @@ func TestEmbedVideoGuidanceScope(t *testing.T) {
 	ch.TenantID = 1
 	ch.Enabled = false
 	require.False(t, embedVideoGuidanceEnabled(ctx, a))
+}
+
+func TestParsedEmbedVideoGuidanceSurvivesRequestClone(t *testing.T) {
+	agent := &types.CustomAgent{ID: "assistant", TenantID: 1}
+	agent.Config.EmbedVideoPlaybackGuidance = true
+	h := &Handler{
+		sessionService:     modeSessionService{owned: map[string]bool{"s": true}},
+		customAgentService: &resolveOwnAgentStub{agent: agent},
+	}
+	for _, trusted := range []bool{false, true} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Params = gin.Params{{Key: "session_id", Value: "s"}}
+		c.Request = httptest.NewRequest("POST", "/agent-chat/s", strings.NewReader(`{"query":"安装","agent_id":"assistant","channel":"embed"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		if trusted {
+			channel := &types.EmbedChannel{AgentID: agent.ID, TenantID: agent.TenantID, Enabled: true}
+			c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), types.EmbedChannelContextKey, channel))
+		}
+		parsed, _, err := h.parseQARequest(c, "AgentQA")
+		require.NoError(t, err)
+		require.Nil(t, parsed.ctx.Value(types.EmbedChannelContextKey))
+		require.Equal(t, trusted, parsed.embedVideoPlaybackGuidance)
+	}
 }

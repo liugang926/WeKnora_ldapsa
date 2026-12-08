@@ -92,6 +92,9 @@ type qaRequestContext struct {
 	questionOrigin        *types.QuestionOrigin
 	pageContext           *types.PageContext
 	assistantAccess       types.AssistantAccessLevel
+
+	embedVideoPlaybackGuidance bool
+
 	// resourceRewriter turns internal storage references in the outbound stream
 	// into directly loadable URLs when the caller asks for `resource_urls=public`.
 	// Disabled (a pass-through) in the default handle mode.
@@ -570,6 +573,7 @@ func (h *Handler) parseQARequest(
 		userInput:   request.Query,
 		session:     session,
 		customAgent: customAgent,
+
 		assistantMessage: &types.Message{
 			SessionID:        sessionID,
 			Role:             "assistant",
@@ -609,6 +613,8 @@ func (h *Handler) parseQARequest(
 		resourceRewriter:      resourceRewriter,
 	}
 
+	// The background context deliberately drops the authenticated embed channel.
+	reqCtx.embedVideoPlaybackGuidance = embedVideoGuidanceEnabled(c.Request.Context(), customAgent)
 	return reqCtx, &request, nil
 }
 
@@ -1078,7 +1084,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	streamCtx.streamHandler = h.setupStreamHandler(asyncCtx, reqCtx.sessionID, reqCtx.assistantMessage.ID,
 		reqCtx.requestID, reqCtx.session.TenantID, reqCtx.receivedAt, reqCtx.assistantMessage, eventBus, reqCtx.resume)
 
-	streamCtx.streamHandler.embedVideoPlaybackGuidance = embedVideoGuidanceEnabled(reqCtx.ctx, reqCtx.customAgent)
+	streamCtx.streamHandler.embedVideoPlaybackGuidance = reqCtx.embedVideoPlaybackGuidance
 
 	// Generate title if needed
 	if generateTitle && reqCtx.session.Title == "" {
