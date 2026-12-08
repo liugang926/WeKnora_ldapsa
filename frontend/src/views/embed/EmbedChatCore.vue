@@ -1,5 +1,5 @@
 <template>
-  <div class="embed-chat">
+  <div class="embed-chat" @play.capture="onMediaPlay">
     <div ref="scrollContainer" class="embed-chat__scroll" @scroll="handleScroll">
       <div class="embed-chat__messages">
         <div v-if="historyLoading && messagesList.length === 0 && !hasWelcomeText" class="msg-skeleton-list">
@@ -127,6 +127,7 @@ import { useI18n } from 'vue-i18n'
 import {
   ensureEmbedMessageSuggestions,
   getEmbedMessageSuggestions,
+  getEmbedMessageList,
   getEmbedSuggestedQuestions,
   onEmbedHostOpenWithQuery,
   recordEmbedMessageSuggestionEvent,
@@ -218,6 +219,35 @@ const loadFollowUpSuggestions = async (
   }
 }
 
+function onMediaPlay(event: Event) {
+  const playing = event.target
+  if (!(playing instanceof HTMLVideoElement) || !(event.currentTarget instanceof HTMLElement)) return
+  for (const video of event.currentTarget.querySelectorAll<HTMLVideoElement>('.chat-video-player video')) {
+    if (video !== playing && !video.paused) video.pause()
+  }
+}
+
+// Some tool streams deliver a search summary before video matches have been
+// attached to the stored references. Only use the exact completed assistant row.
+async function loadReplyVideos(message: Record<string, unknown>) {
+  const refs = Array.isArray(message.knowledge_references) ? message.knowledge_references : []
+  if (refs.some(ref => ref?.matched_videos?.length)) return
+  const events = Array.isArray(message.agentEventStream) ? message.agentEventStream : []
+  const searched = events.some(e => e?.tool_name === 'search_knowledge' || e?.tool_name === 'knowledge_search')
+  if (!refs.length && !searched && !/\.(mp4|mov|webm|m4v)\b/i.test(String(message.content || ''))) return
+  const id = message.assistant_message_id || message.id
+  const sid = props.sessionId
+  if (!id || !sid) return
+  try {
+    const result = await getEmbedMessageList(props.channelId, props.token, sid, 20, undefined, props.sessionSig)
+    if (props.sessionId !== sid) return
+    const saved = (result.data as Record<string, unknown>[]).find(row => row.id === id && row.role === 'assistant' && row.is_completed)
+    if (Array.isArray(saved?.knowledge_references)) message.knowledge_references = saved.knowledge_references
+  } catch {
+    // Keep the streamed answer and its citations if history is unavailable.
+  }
+}
+
 const loadPersistedFollowUps = (messages: Record<string, unknown>[]) => {
   for (const message of messages) {
     if (message.role === 'assistant' && message.is_completed && message.suggestionSet === undefined) {
@@ -301,7 +331,10 @@ const {
   onSessionTitle: (title) => {
     emit('session-title', title)
   },
-  onTurnComplete: (message) => { void loadFollowUpSuggestions(message, true) },
+  onTurnComplete: (message) => {
+    void loadReplyVideos(message)
+    void loadFollowUpSuggestions(message, true)
+  },
   onMessagesLoaded: loadPersistedFollowUps,
 })
 providePromptDock(messagesList)

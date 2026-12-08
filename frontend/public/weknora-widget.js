@@ -194,7 +194,7 @@
     var iframe = document.createElement('iframe');
     iframe.src = embedUrl;
     iframe.style.cssText = 'width:100%;height:100%;border:none';
-    iframe.setAttribute('allow', 'clipboard-write');
+    iframe.setAttribute('allow', 'clipboard-write; autoplay');
     var hostOrigin = '';
     try {
       hostOrigin = global.location ? global.location.origin : '';

@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { routerKey } from 'vue-router'
 import { locateVideoMentions, videoMounts } from './videoPlacement'
 import ChatVideoPlayer from './ChatVideoPlayer.vue'
 
 type Video = { doc: string; id: string; name: string }
 type Reference = { knowledge_id?: string; matched_videos?: { id: string; name: string }[] }
 type ToolEvent = { type?: string; tool_name?: string; success?: boolean; pending?: boolean; tool_data?: { results?: Reference[] } }
-const props = defineProps<{ references?: Reference[]; events?: ToolEvent[]; autoplay?: boolean }>()
-const router = useRouter()
+const props = defineProps<{ references?: Reference[]; events?: ToolEvent[]; autoplay?: boolean; resolveSource?: (doc: string, id: string, signal: AbortSignal) => Promise<string> }>()
+const router = inject(routerKey, null)
 const videos = computed(() => {
   const unique = new Map<string, Video>()
   const references = [...(props.references || [])]
@@ -82,7 +82,7 @@ function open(event: MouseEvent, video: Video) {
   choose(video)
 }
 function href(video: Video) {
-  return router.resolve({name: 'chatKnowledgeVideo', params: {doc: video.doc, video: video.id}}).href
+  return router?.resolve({name: 'chatKnowledgeVideo', params: {doc: video.doc, video: video.id}}).href
 }
 let attempted = false
 watch(() => [videos.value, props.autoplay], async (_, __, onCleanup) => {
@@ -103,9 +103,10 @@ watch(() => [videos.value, props.autoplay], async (_, __, onCleanup) => {
   <div v-if="videos.length" ref="fallback" class="chat-video-replies">
     <Teleport v-for="v in videos" :key="keyOf(v)" :to="targets.get(keyOf(v)) || fallback" :disabled="!targets.has(keyOf(v))">
       <div class="chat-video-entry">
-      <a :href="href(v)" @click="open($event, v)"><t-icon name="play-circle" /> {{ v.name }}</a>
+      <button v-if="resolveSource" type="button" class="embed-video-trigger" @click="choose(v)"><t-icon name="play-circle" /> {{ v.name }}</button>
+      <a v-else :href="href(v)" @click="open($event, v)"><t-icon name="play-circle" /> {{ v.name }}</a>
       <ChatVideoPlayer v-if="selected?.doc === v.doc && selected?.id === v.id"
-        :doc="v.doc" :video="v.id" :muted="muted" />
+        :doc="v.doc" :video="v.id" :muted="muted" :resolve-source="resolveSource" />
       </div>
     </Teleport>
   </div>
@@ -114,5 +115,6 @@ watch(() => [videos.value, props.autoplay], async (_, __, onCleanup) => {
 .chat-video-replies { display: grid; gap: .5rem; margin-block: .5rem; }
 .chat-video-replies:empty { display: none; }
 .chat-video-entry { margin-block: .4rem; }
-a { color: var(--td-brand-color); overflow-wrap: anywhere; }
+.embed-video-trigger { padding: 0; border: 0; background: none; cursor: pointer; text-align: start; font: inherit; }
+a, .embed-video-trigger { color: var(--td-brand-color); overflow-wrap: anywhere; }
 </style>

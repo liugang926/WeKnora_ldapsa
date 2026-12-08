@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { get } from '@/utils/request'
 
-const props = defineProps<{ doc: string; video: string; muted?: boolean }>()
+const props = defineProps<{ doc: string; video: string; muted?: boolean; resolveSource?: (doc: string, id: string, signal: AbortSignal) => Promise<string> }>()
 const { t } = useI18n()
 const player = ref<HTMLVideoElement>()
 const url = ref('')
@@ -20,12 +20,14 @@ async function load() {
   loading.value = true
   try {
     if (!props.doc || !/^[a-f0-9]{64}$/.test(props.video)) throw new Error('Invalid video reference')
-    const result = await get<{data: {url: string}}>(
-      '/api/v1/knowledge/' + encodeURIComponent(props.doc) + '/dingtalk-videos/' + props.video,
-      { signal: request.signal },
-    )
+    const address = props.resolveSource
+      ? await props.resolveSource(props.doc, props.video, request.signal)
+      : (await get<{data: {url: string}}>(
+          '/api/v1/knowledge/' + encodeURIComponent(props.doc) + '/dingtalk-videos/' + props.video,
+          { signal: request.signal },
+        )).data.url
     if (request.signal.aborted) return
-    const source = new URL(result.data.url)
+    const source = new URL(address)
     if (source.protocol !== 'https:') throw new Error('Invalid video address')
     url.value = source.href
     await nextTick()
