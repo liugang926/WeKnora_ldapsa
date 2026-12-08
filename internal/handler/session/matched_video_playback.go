@@ -48,57 +48,44 @@ func clarifyMatchedVideoPlayback(content string, refs types.References) string {
 // than an unrelated drawing, image or document elsewhere in the answer.
 var nonVideoAsset = regexp.MustCompile(`(?i)图纸|图文|附件文档|说明书|配套文档|文档附件|手册|幻灯片|压缩包|\b(pdf|pptx?|docx?|xlsx?|zip|step|dwg)\b`)
 var videoAsset = regexp.MustCompile(`(?i)视频|录像|录屏|\.mp4\b`)
-var downloadOffer = regexp.MustCompile(`(?:如需|如果.{0,8}(?:需要|想)|若需|是否需要|需要我|要我|告诉我|可以.{0,6}(?:提供|获取)).{0,80}下载(?:地址|链接)|下载(?:地址|链接).{0,32}(?:告诉我|联系|提供给您|提供给你)`)
 
-// Drop a stock download offer as a sentence, but retain any substantive text
-// preceding it (for example, the exact title or the explanation of an image).
-var boilerplateLead = regexp.MustCompile(`^(?:[\s*>：:，,、-]|(?:目前|当前|但|不过|关于视频|这两个视频|视频|说明|提示|知识库中|我这边|暂时))*$`)
-var downloadDisclaimer = regexp.MustCompile(`(?:未(?:能)?(?:检索|查询|找到|搜索)到?|没有(?:找到|检索到)|暂无|无法提供).{0,12}(?:公开下载|可下载的匹配文件)`)
+// Only remove a complete, recognized clause. Text on either side may contain
+// instructions, attachment details, or safety warnings.
+var videoDownloadTemplates = map[string]bool{
+	"未检索到可公开下载的匹配文件":      true,
+	"需要我帮您获取下载链接吗":        true,
+	"需要我帮您获取视频下载链接吗":      true,
+	"需要我帮您获取某个具体文件的下载链接吗": true,
+}
 
 func removeVideoDownloadBoilerplate(content string) string {
 	var out strings.Builder
-	// A matched reply with no more specific asset heading refers to its video.
 	videoContext := true
+	pending := ""
 	start := 0
-	emit := func(segment string) {
-		ordinary := nonVideoAsset.MatchString(segment)
-		video := videoAsset.MatchString(segment)
-		if ordinary || video {
-			videoContext = video && !ordinary
+	emit := func(clause, delimiter string) {
+		trimmed := strings.TrimSpace(clause)
+		if nonVideoAsset.MatchString(trimmed) {
+			videoContext = false
+		} else if videoAsset.MatchString(trimmed) {
+			videoContext = true
 		}
-		// Retain data-bearing clauses, even when they mention availability.
-		if videoContext && !ordinary && !strings.Contains(segment, "http") && !strings.Contains(segment, "<kb") {
-			match := downloadDisclaimer.FindStringIndex(segment)
-			if match == nil {
-				match = downloadOffer.FindStringIndex(segment)
+		if videoContext && videoDownloadTemplates[trimmed] {
+			if pending == "，" || pending == "," {
+				pending = delimiter
 			}
-			if match != nil {
-				before := segment[:match[0]]
-				if !boilerplateLead.MatchString(before) {
-					// Preserve the useful clause and its filename/formatting.
-					before = strings.TrimRight(before, "，,：: ")
-					out.WriteString(before)
-					if strings.HasSuffix(segment, "。") || strings.HasSuffix(segment, "？") {
-						out.WriteRune('。')
-					}
-				}
-				return
-			}
+			return
 		}
-		out.WriteString(segment)
+		out.WriteString(pending)
+		out.WriteString(clause)
+		pending = delimiter
 	}
 	for i, r := range content {
-		if strings.ContainsRune("。！？；!?;\n", r) {
-			end := i + len(string(r))
-			if r == '\n' {
-				emit(content[start:i])
-				out.WriteByte('\n')
-			} else {
-				emit(content[start:end])
-			}
-			start = end
+		if strings.ContainsRune("，,。！？；!?;\n", r) {
+			emit(content[start:i], string(r))
+			start = i + len(string(r))
 		}
 	}
-	emit(content[start:])
+	emit(content[start:], "")
 	return strings.TrimSpace(out.String())
 }
