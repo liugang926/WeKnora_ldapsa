@@ -1,4 +1,5 @@
 import type { ObjectDirective } from 'vue';
+import { videoMounts } from '../views/chat/components/videoPlacement';
 
 function imageIdentity(img: HTMLImageElement): string {
   return (img.getAttribute('data-protected-src') || img.currentSrc || img.src || '').trim();
@@ -118,6 +119,7 @@ function morphChildren(currentParent: ParentNode, nextParent: ParentNode): void 
   let current = currentParent.firstChild;
 
   for (const desired of desiredChildren) {
+    while (current && videoMounts.has(current)) current = current.nextSibling;
     if (current && canMorph(current, desired)) {
       const following = current.nextSibling;
       morphNode(current, desired);
@@ -132,7 +134,7 @@ function morphChildren(currentParent: ParentNode, nextParent: ParentNode): void 
 
   while (current) {
     const following = current.nextSibling;
-    currentParent.removeChild(current);
+    if (!videoMounts.has(current)) currentParent.removeChild(current);
     current = following;
   }
 }
