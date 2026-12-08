@@ -32,6 +32,7 @@ type embedChannelService struct {
 	chunkService     interfaces.ChunkService
 	knowledgeService interfaces.KnowledgeService
 	publicationGuard *access.NextcloudPublicationGuard
+	groupAccess      interfaces.GroupAccessService
 	redis            *redis.Client
 }
 
@@ -41,6 +42,7 @@ func NewEmbedChannelService(
 	chunkService interfaces.ChunkService,
 	knowledgeService interfaces.KnowledgeService,
 	publicationGuard *access.NextcloudPublicationGuard,
+	groupAccess interfaces.GroupAccessService,
 	redisClient *redis.Client,
 ) interfaces.EmbedChannelService {
 	return &embedChannelService{
@@ -49,6 +51,7 @@ func NewEmbedChannelService(
 		chunkService:     chunkService,
 		knowledgeService: knowledgeService,
 		publicationGuard: publicationGuard,
+		groupAccess:      groupAccess,
 		redis:            redisClient,
 	}
 }

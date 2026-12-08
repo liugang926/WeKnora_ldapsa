@@ -53,6 +53,7 @@ type EmbedChannelService interface {
 	ResolveSessionToken(ctx context.Context, token string) (channelID string, err error)
 	PublicConfig(ctx context.Context, ch *types.EmbedChannel) types.EmbedChannelPublicConfig
 	SuggestedQuestions(ctx context.Context, ch *types.EmbedChannel, limit int) ([]types.SuggestedQuestion, error)
+	ResolveReplyVideo(ctx context.Context, ch *types.EmbedChannel, knowledgeID, videoID string) (string, error)
 	EmbedChunk(ctx context.Context, ch *types.EmbedChannel, chunkID string) (*types.Chunk, error)
 	EmbedDisplayTitle(ctx context.Context, ch *types.EmbedChannel) string
 	GetOwnedChannel(ctx context.Context, tenantID uint64, id string) (*types.EmbedChannel, error)
