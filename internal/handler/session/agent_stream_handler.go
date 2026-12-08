@@ -1163,6 +1163,10 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		}
 	}
 
+	if suspended == nil {
+		h.assistantMessage.Content = clarifyMatchedVideoPlayback(h.assistantMessage.Content, h.assistantMessage.KnowledgeReferences)
+	}
+
 	// Prepare completion metadata. Publishing must wait for the caller to save
 	// Content/AgentSteps/Artifacts: message-scoped file requests authorize against
 	// that persisted output as soon as the client receives this event.
@@ -1320,4 +1324,47 @@ func eventSourceLineage(_ context.Context, evt event.Event) *types.SourceLineage
 		return copied
 	}
 	return nil
+}
+
+// clarifyMatchedVideoPlayback adds playback guidance only for videos bound to the final reply.
+func clarifyMatchedVideoPlayback(content string, refs types.References) string {
+	if strings.TrimSpace(content) == "" {
+		return content
+	}
+	names := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, ref := range refs {
+		if ref == nil || ref.KnowledgeID == "" {
+			continue
+		}
+		for _, video := range ref.MatchedVideos {
+			name := strings.TrimSpace(video.Name)
+			if video.ID != "" && name != "" && !seen[name] {
+				names = append(names, name)
+				seen[name] = true
+			}
+		}
+	}
+	if len(names) == 0 {
+		return content
+	}
+	// Preserve distinct download information about drawings and other attachments.
+	if !strings.ContainsAny(content, "图纸") && !strings.Contains(strings.ToLower(content), ".pdf") && !strings.Contains(strings.ToLower(content), ".zip") {
+		for _, statement := range []string{"未检索到可公开下载的匹配文件。", "未检索到可公开下载的匹配文件"} {
+			content = strings.ReplaceAll(content, statement, "")
+		}
+	}
+	var missing []string
+	for _, name := range names {
+		if !strings.Contains(content, name) {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		content += "\n\n" + strings.Join(missing, "\n\n")
+	}
+	if !strings.Contains(content, "在对应文件名下播放") {
+		content = strings.TrimSpace(content) + "\n\n请在对应文件名下播放。"
+	}
+	return content
 }
