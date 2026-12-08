@@ -89,6 +89,10 @@ func (f *flowEmbedSvc) SuggestedQuestions(context.Context, *types.EmbedChannel, 
 	return nil, nil
 }
 
+func (f *flowEmbedSvc) ResolveReplyVideo(context.Context, *types.EmbedChannel, string, string) (string, error) {
+	panic("unexpected call to ResolveReplyVideo")
+}
+
 func (f *flowEmbedSvc) EmbedChunk(context.Context, *types.EmbedChannel, string) (*types.Chunk, error) {
 	return nil, nil
 }

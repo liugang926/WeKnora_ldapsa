@@ -117,6 +117,10 @@ func (f *fakeEmbedChannelService) SuggestedQuestions(
 	return nil, nil
 }
 
+func (f *fakeEmbedChannelService) ResolveReplyVideo(context.Context, *types.EmbedChannel, string, string) (string, error) {
+	panic("unexpected call to ResolveReplyVideo")
+}
+
 func (f *fakeEmbedChannelService) EmbedChunk(
 	ctx context.Context, ch *types.EmbedChannel, chunkID string,
 ) (*types.Chunk, error) {
