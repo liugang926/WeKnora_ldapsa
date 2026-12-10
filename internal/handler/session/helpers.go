@@ -555,6 +555,14 @@ func searchResultFromMap(refMap map[string]interface{}) *types.SearchResult {
 			}
 		}
 	}
+	if raw := refMap["matched_videos"]; raw != nil {
+		if b, err := json.Marshal(raw); err == nil {
+			var videos []types.MatchedVideo
+			if json.Unmarshal(b, &videos) == nil {
+				sr.MatchedVideos = videos
+			}
+		}
+	}
 	if raw, ok := refMap["matched_images"]; ok && raw != nil {
 		if b, err := json.Marshal(raw); err == nil {
 			var images []types.MatchedImage

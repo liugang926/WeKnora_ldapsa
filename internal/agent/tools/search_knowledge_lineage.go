@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/readlease"
+	"github.com/Tencent/WeKnora/internal/datasource/connector/dingtalk"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -159,6 +160,7 @@ func (t *SearchKnowledgeTool) hydrateActualSearchInputs(
 			actual.ParentChunkID = c.ParentChunkID
 			actual.ChunkMetadata = c.Metadata
 			actual.ImageInfo = c.ImageInfo
+			actual.MatchedVideos = dingtalk.MatchedGalleryVideos(k.Channel, k.GetMetadata(), c.Content)
 		}
 		out = append(
 			out,

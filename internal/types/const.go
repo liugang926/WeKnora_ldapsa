@@ -76,6 +76,8 @@ const (
 	LanguageContextKey ContextKey = "Language"
 	// EmbedVisitorContextKey is the anonymous visitor id for embed OAuth isolation.
 	EmbedVisitorContextKey ContextKey = "EmbedVisitorID"
+	// EmbedSessionScopeContextKey binds an authenticated visitor to one signed session.
+	EmbedSessionScopeContextKey ContextKey = "EmbedSessionScope"
 	// EmbedChannelContextKey stores the authenticated embed channel (an
 	// *EmbedChannel) on the request context. Declared here rather than in the
 	// middleware that authenticates it, for the same reason as

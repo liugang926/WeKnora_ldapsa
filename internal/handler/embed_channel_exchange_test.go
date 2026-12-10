@@ -61,6 +61,10 @@ func (f *exchangeEmbedSvc) PublicConfig(context.Context, *types.EmbedChannel) ty
 func (f *exchangeEmbedSvc) SuggestedQuestions(context.Context, *types.EmbedChannel, int) ([]types.SuggestedQuestion, error) {
 	return nil, nil
 }
+func (f *exchangeEmbedSvc) ResolveReplyVideo(context.Context, *types.EmbedChannel, string, string) (string, error) {
+	panic("unexpected call to ResolveReplyVideo")
+}
+
 func (f *exchangeEmbedSvc) EmbedChunk(context.Context, *types.EmbedChannel, string) (*types.Chunk, error) {
 	return nil, nil
 }

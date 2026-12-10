@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -419,6 +420,10 @@ func (h *EmbedChannelHandler) CreateEmbedSession(c *gin.Context) {
 		Title:       "",
 		Description: service.EmbedSessionDescription(ch.ID),
 	}
+	// The channel marker is generated here and contains no knowledge text.
+	// The session read path needs its lineage to verify the marker on replay.
+	createdSession.DescriptionSourceLineage, _ = types.NewCompleteSourceLineage()
+	createdSession.TitleSourceLineage, _ = types.NewCompleteSourceLineage()
 	created, err := h.sessionService.CreateSession(ctx, createdSession)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, nil)
@@ -709,7 +714,9 @@ func (h *EmbedChannelHandler) ensureEmbedSession(c *gin.Context) error {
 		return apperrors.NewForbiddenError("session signature invalid")
 	}
 	principal := types.EmbedSessionPrincipal(ch.TenantID, ch.ID, sessionID)
-	ctx := c.Request.Context()
+	ctx := context.WithValue(c.Request.Context(), types.EmbedSessionScopeContextKey, types.EmbedSessionScope{
+		TenantID: ch.TenantID, ChannelID: ch.ID, SessionID: sessionID, AgentID: ch.AgentID,
+	})
 	if visitorID := strings.TrimSpace(c.GetHeader(types.EmbedVisitorHeader)); visitorID != "" {
 		if err := types.ValidateEmbedVisitorID(visitorID); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid embed visitor id"})

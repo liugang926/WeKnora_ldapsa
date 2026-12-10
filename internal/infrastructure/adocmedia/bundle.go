@@ -25,7 +25,8 @@ const (
 	Extension          = "adocmedia"
 	ContentType        = "application/vnd.weknora.adoc-media"
 	MaxImageBytes      = 10 << 20
-	MaxBundleBytes     = 128 << 20
+	MaxBundleBytes     = 160 << 20
+	defaultBundleBytes = 128 << 20
 	MaxImages          = 256
 	IncompleteMetadata = "adoc_media_incomplete"
 	maxTextBytes       = 16 << 20
@@ -59,7 +60,7 @@ func ImageRef(data []byte) (types.ImageRef, error) {
 // Encode uses only length-prefixed uncompressed records. There are no archive
 // paths, compression ratios, timestamps or transient download URLs.
 func Encode(text string, images [][]byte) ([]byte, error) {
-	return EncodeLimited(text, images, MaxBundleBytes)
+	return EncodeLimited(text, images, defaultBundleBytes)
 }
 
 // FitsBundle reports whether the text and image records fit the encoded bundle.

@@ -321,6 +321,7 @@ func RegisterEmbedPublicRoutes(
 		embed.DELETE("/sessions/:session_id", embedHandler.EmbedDeleteSession)
 		embed.POST("/knowledge-chat/:session_id", embedHandler.EmbedKnowledgeChat)
 		embed.POST("/agent-chat/:session_id", embedHandler.EmbedAgentChat)
+		embed.GET("/sessions/:session_id/messages/:message_id/knowledge/:id/dingtalk-videos/:videoID", embedHandler.EmbedReplyVideo)
 		embed.GET("/messages/:session_id/load", embedHandler.EmbedLoadMessages)
 		embed.POST("/sessions/:session_id/stop", embedHandler.EmbedStopSession)
 		embed.GET("/sessions/:session_id/messages/:message_id/suggestions", embedHandler.EmbedGetMessageSuggestions)

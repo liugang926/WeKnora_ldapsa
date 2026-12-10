@@ -393,6 +393,8 @@ type Cleanable interface {
 
 // ToolResult represents the result of a tool execution
 type ToolResult struct {
+	// VideoReferences are assembled by local authorized readers, never decoded from MCP data.
+	VideoReferences []*SearchResult `json:"-"`
 	// Only a trusted tool adapter may account for the actual output, metadata,
 	// diagnostics and images. Nil remains unknown; model/client JSON cannot set it.
 	SourceLineage *SourceLineage `json:"-"`

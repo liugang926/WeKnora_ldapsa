@@ -18,3 +18,13 @@ func (s *knowledgeService) DingTalkVideoForKnowledge(
 	}
 	return store.DingTalkVideoForKnowledge(ctx, k, key)
 }
+
+func (s *knowledgeService) DingTalkVideoDocuments(ctx context.Context, tenant uint64, kb string, nodes []string) ([]*types.Knowledge, error) {
+	store, ok := s.knowledgeInputs.(interface {
+		DingTalkVideoDocuments(context.Context, uint64, string, []string) ([]*types.Knowledge, error)
+	})
+	if !ok {
+		return nil, types.ErrSourceLineageUnknown
+	}
+	return store.DingTalkVideoDocuments(ctx, tenant, kb, nodes)
+}

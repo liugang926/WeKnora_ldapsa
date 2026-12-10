@@ -20,10 +20,11 @@ const officialDocGateway = "https://mcp-gw.dingtalk.com/server/" +
 // officialMedia is local to one document read. Callers must have already
 // authorized and read that node through the source's application credentials.
 type officialMedia struct {
-	nodeID string
-	token  string
-	http   *http.Client
-	refs   map[string]string
+	nodeID  string
+	token   string
+	http    *http.Client
+	refs    map[string]string
+	missing bool
 }
 
 func newOfficialMedia(nodeID, token string) *officialMedia {
@@ -52,8 +53,18 @@ func (m *officialMedia) resolve(ctx context.Context, src string) (string, error)
 		m.refs = refs
 	}
 	id := m.refs[src]
+	if _, known := m.refs[src]; !known && m.missing {
+		return "", errNeedsComplete
+	}
 	if id == "" {
 		return "", errors.New("official document blocks lack an unambiguous matching media resource")
+	}
+	return m.attachmentURL(ctx, id)
+}
+
+func (m *officialMedia) attachmentURL(ctx context.Context, id string) (string, error) {
+	if id == "" || len(id) > 4096 {
+		return "", errors.New("invalid official image resource")
 	}
 	data, err := m.call(ctx, "download_doc_attachment", map[string]any{"nodeId": m.nodeID, "resourceId": id})
 	if err != nil {
@@ -99,10 +110,33 @@ func (m *officialMedia) index(ctx context.Context) (map[string]string, error) {
 		return nil, err
 	}
 	refs := make(map[string]string)
+
 	err = walkOfficialMedia(data, m.nodeID, 0, func(record map[string]any) error {
+		if im, ok := record["image"].(map[string]any); ok {
+			if src, _ := im["src"].(string); strings.HasPrefix(src, "/core/api/resources/img/") && im["resourceId"] == nil {
+				m.missing = true
+			}
+		}
 		return collectOfficialMedia(record, refs)
 	})
 	return refs, err
+}
+
+// Complete content carries the resourceId on the same JSONML img node as
+// its source and keeps items inside structures omitted by the element view.
+func (m *officialMedia) completeContent(ctx context.Context) ([]byte, error) {
+	payload, err := m.call(ctx, "get_document_content", map[string]any{"nodeId": m.nodeID, "format": "jsonml"})
+	if err != nil {
+		return nil, err
+	}
+	if payload["success"] != true || payload["nodeId"] != m.nodeID {
+		return nil, errors.New("official document content does not match requested node")
+	}
+	raw, _ := payload["jsonml"].(string)
+	if raw == "" {
+		return nil, errors.New("missing official document content")
+	}
+	return []byte(raw), nil
 }
 
 func collectOfficialMedia(record map[string]any, refs map[string]string) error {

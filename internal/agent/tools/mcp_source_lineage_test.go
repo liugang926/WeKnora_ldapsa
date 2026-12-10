@@ -96,6 +96,44 @@ func (f *mcpSourceFixture) describe(t *testing.T) json.RawMessage {
 	return raw
 }
 
+func TestMCPHistoryProxyRequiresFreshDescriptionWithoutEndingTurn(t *testing.T) {
+	f := newMCPSourceFixture(t)
+	raw := f.describe(t)
+	first, err := f.registry.ExecuteToolWithSourceLineage(f.ctx, ToolCallMCPTool, raw)
+	require.NoError(t, err)
+	require.True(t, first.Success)
+
+	// A follow-up constructs a new registry and restores the model's call
+	// history, but no current-turn discovery receipt.
+	prior := f.registry.mcpCatalog()
+	f.registry = NewToolRegistry()
+	_, err = RegisterMCPTools(f.ctx, f.registry, []*types.MCPService{f.service},
+		prior.transport, f.policy, 0, prior.lookup, nil)
+	require.NoError(t, err)
+	ConfigureMCPIndependentTransportVerifier(f.registry, prior.independentTransportVerifier)
+	f.registry.RememberMCPHistory([]chat.Message{{
+		Role: "assistant", ToolCalls: []chat.ToolCall{{
+			Function: chat.FunctionCall{Name: ToolCallMCPTool, Arguments: string(raw)},
+		}},
+	}})
+	f.registry.PrepareMCPTools(f.ctx)
+	// Preloading may continue beyond the startup grace period.
+	<-f.registry.mcpCatalog().preloadDone
+
+	retry, err := f.registry.ExecuteToolWithSourceLineage(f.ctx, ToolCallMCPTool, raw)
+	require.NoError(t, err)
+	require.False(t, retry.Success)
+	require.Contains(t, retry.Error, "describe")
+	require.NoError(t, retry.SourceLineage.RequireComplete())
+	require.EqualValues(t, 1, f.calls.Load())
+
+	fresh := f.describe(t)
+	second, err := f.registry.ExecuteToolWithSourceLineage(f.ctx, ToolCallMCPTool, fresh)
+	require.NoError(t, err)
+	require.True(t, second.Success)
+	require.EqualValues(t, 2, f.calls.Load())
+}
+
 func TestMCPSourceLineageActualHTTPOrdinaryProxyAndDirect(t *testing.T) {
 	f := newMCPSourceFixture(t)
 	raw := f.describe(t)

@@ -379,6 +379,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
       ensureAgentMessageShell(message, data.id as string | undefined)
     }
 
+    message.liveVideoReferences = !message.restoredFromHistory
     message.knowledge_references = refs.slice()
     if (created) onAgentChunkBound?.(message, true)
     emitMessageUpdated(message, data)
@@ -675,6 +676,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
 
     for (const raw of chatlist) {
       const item = preserveIncompleteStreamReactive ? raw : { ...raw }
+      item.restoredFromHistory = true
       if (item.collaboration_status) item.collaborationStatus = item.collaboration_status
       if (item.id && existingIds.has(item.id)) continue
       if (item.id) existingIds.add(item.id)
@@ -1373,6 +1375,9 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
             toolCallEvent.duration_ms = duration
             toolCallEvent.display_type = dataPayload.display_type
             toolCallEvent.tool_data = dataPayload
+            if (success && (toolName === 'knowledge_search' || toolName === 'search_knowledge')) {
+              message.liveVideoReferences = !message.restoredFromHistory
+            }
             log('[Tool Result] Updated event in stream')
           } else {
             console.warn('[Tool Result] No pending tool call found for', toolCallId || toolName)

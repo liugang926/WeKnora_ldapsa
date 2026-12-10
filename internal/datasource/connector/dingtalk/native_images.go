@@ -2,6 +2,7 @@ package dingtalk
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,11 +21,14 @@ import (
 // An ID is scoped to the document being read. URLs carried by an image may
 // be transient; neither their credentials nor their spelling identify an image.
 type imageLocation struct {
-	ResourceID  string `json:"resourceId"`
-	Src         string `json:"src"`
-	ResourceURL string `json:"resourceUrl"`
-	ImageURL    string `json:"imageUrl"`
-	DownloadURL string `json:"downloadUrl"`
+	// Only the verified full-document renderer can supply these fields.
+	officialID     string
+	officialInline bool
+	ResourceID     string `json:"resourceId"`
+	Src            string `json:"src"`
+	ResourceURL    string `json:"resourceUrl"`
+	ImageURL       string `json:"imageUrl"`
+	DownloadURL    string `json:"downloadUrl"`
 }
 
 func (loc imageLocation) or(other imageLocation) imageLocation {
@@ -49,7 +53,12 @@ func (loc imageLocation) address() string {
 // ErrNativeMediaAuthorization indicates that the source needs a DingTalk media grant.
 var ErrNativeMediaAuthorization = errors.New("native image requires an authorized media reader")
 
+var errNeedsComplete = errors.New("image requires the full authorized document")
+
+const inlineSVGPrefix = "data:image/svg+xml;base64,"
+
 type nativeImages struct {
+	fullContent func() ([]byte, error)
 	occurrences int
 	fetch       func(imageLocation, int64) ([]byte, error)
 	byLocation  map[imageLocation]string
@@ -72,7 +81,7 @@ func (state *renderState) image(loc imageLocation) string {
 	if state.images.omit {
 		return ""
 	}
-	if loc.ResourceID == "" && loc.address() == "" {
+	if loc.ResourceID == "" && loc.officialID == "" && loc.address() == "" {
 		if state.images.err == nil {
 			state.images.err = errors.New("missing native image source")
 		}
@@ -86,7 +95,11 @@ func (state *renderState) image(loc imageLocation) string {
 	if loc.ResourceID != "" {
 		loc = imageLocation{ResourceID: loc.ResourceID}
 	}
-	if ref, ok := n.byLocation[loc]; ok {
+	key := loc
+	if loc.officialID != "" {
+		key = imageLocation{officialID: loc.officialID}
+	}
+	if ref, ok := n.byLocation[key]; ok {
 		return ref
 	}
 	if len(n.byLocation) >= adocmedia.MaxImages {
@@ -123,7 +136,7 @@ func (state *renderState) image(loc imageLocation) string {
 		n.data = append(n.data, data)
 	}
 	ref := "![image](" + img.OriginalRef + ")"
-	n.byLocation[loc] = ref
+	n.byLocation[key] = ref
 	return ref
 }
 
@@ -131,7 +144,29 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 	official := newOfficialMedia(docID, c.officialMediaToken)
 	var httpClient *http.Client
 	limit := min(int64(adocmedia.MaxBundleBytes), c.maxDownloadBytes())
-	return &nativeImages{limit: limit, fetch: func(loc imageLocation, limit int64) ([]byte, error) {
+	getOfficial := func() (*officialMedia, error) {
+		if provider, ok := ctx.Value(mediaTokenProviderKey{}).(func(context.Context) (string, error)); ok {
+			token, err := provider(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if token != "" && (official == nil || token != official.token) {
+				official = newOfficialMedia(docID, token)
+			}
+		}
+
+		if official == nil {
+			return nil, ErrNativeMediaAuthorization
+		}
+		return official, nil
+	}
+	return &nativeImages{limit: limit, fullContent: func() ([]byte, error) {
+		m, err := getOfficial()
+		if err != nil {
+			return nil, err
+		}
+		return m.completeContent(ctx)
+	}, fetch: func(loc imageLocation, limit int64) ([]byte, error) {
 		address := loc.address()
 		limit = min(limit, c.maxDownloadBytes())
 		if loc.ResourceID != "" {
@@ -162,17 +197,31 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 			}
 			address = result.Result.DownloadURL
 		}
-		if loc.ResourceID == "" && strings.HasPrefix(address, "/core/api/resources/img/") {
-			if provider, ok := ctx.Value(mediaTokenProviderKey{}).(func(context.Context) (string, error)); ok {
-				token, err := provider(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if token != "" && (official == nil || token != official.token) {
-					official = newOfficialMedia(docID, token)
-				}
+		if loc.ResourceID == "" && (loc.officialID != "" || strings.HasPrefix(address, "/core/api/resources/img/") || strings.HasPrefix(address, inlineSVGPrefix)) {
+			m, err := getOfficial()
+			if err != nil {
+				return nil, err
 			}
-			resolved, err := official.resolve(ctx, address)
+			if loc.officialID == "" && strings.HasPrefix(address, inlineSVGPrefix) {
+				if !loc.officialInline {
+					return nil, errNeedsComplete
+				}
+				raw := strings.TrimPrefix(address, inlineSVGPrefix)
+				if int64(base64.StdEncoding.DecodedLen(len(raw))) > limit+2 {
+					return nil, errDocumentTooLarge
+				}
+				data, err := base64.StdEncoding.Strict().DecodeString(raw)
+				if err != nil || int64(len(data)) > limit {
+					return nil, errors.New("invalid or oversized inline image")
+				}
+				return adocmedia.NormalizeNativeImage(ctx, data)
+			}
+			var resolved string
+			if loc.officialID != "" {
+				resolved, err = m.attachmentURL(ctx, loc.officialID)
+			} else {
+				resolved, err = m.resolve(ctx, address)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -207,7 +256,7 @@ func (c *client) nativeImageReader(ctx context.Context, docID string) *nativeIma
 		if err != nil {
 			return nil, errors.New("incomplete or oversized document image")
 		}
-		return data, nil
+		return adocmedia.NormalizeNativeImage(ctx, data)
 	}}
 }
 
@@ -219,6 +268,17 @@ func renderFetchedADOC(
 	rendered := renderDocumentWithImages(doc.title(), blocks, n, doc.ID)
 	if ctx.Err() != nil {
 		return types.FetchedItem{}, ctx.Err()
+	}
+	if n != nil && errors.Is(n.err, errNeedsComplete) && n.fullContent != nil {
+		n = &nativeImages{limit: n.limit, fetch: n.fetch, fullContent: n.fullContent}
+		var err error
+		rendered, err = renderCompleteContent(doc.title(), n, rendered, doc.ID, blocks)
+		if err != nil {
+			n.err = err
+		}
+		if ctx.Err() != nil {
+			return types.FetchedItem{}, ctx.Err()
+		}
 	}
 	var data []byte
 	if n != nil && n.err == nil && len(n.data) > 0 {

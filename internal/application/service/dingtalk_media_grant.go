@@ -80,6 +80,7 @@ func (s *DataSourceService) StartDingTalkMediaConsent(
 type mediaTokenResponse struct {
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken"`
+	ExpireIn     int64  `json:"expireIn"`
 	ExpiresIn    int64  `json:"expiresIn"`
 	Code         string `json:"code"`
 }
@@ -131,6 +132,9 @@ func exchangeMediaToken(
 			return result, errMediaReauthorize
 		}
 		return result, errMediaUnavailable
+	}
+	if result.ExpireIn != 0 {
+		result.ExpiresIn = result.ExpireIn
 	}
 	if result.AccessToken == "" || result.RefreshToken == "" ||
 		result.ExpiresIn <= 0 || result.ExpiresIn > 365*24*3600 {

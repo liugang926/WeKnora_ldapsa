@@ -60,14 +60,14 @@ func TestDingTalkMediaConsentAndRotatingRefresh(t *testing.T) {
 			}
 			switch args["grantType"] {
 			case "authorization_code":
-				body = `{"accessToken":"first-access","refreshToken":"first-renew","expiresIn":1}`
+				body = `{"accessToken":"first-access","refreshToken":"first-renew","expireIn":1}`
 			case "refresh_token":
 				refreshes.Add(1)
 				if reject.Load() {
 					status = 400
 					body = `{"code":"invalidParameter.refreshToken.notFound"}`
 				} else if args["refreshToken"] == "first-renew" {
-					body = `{"accessToken":"next-access","refreshToken":"next-renew","expiresIn":7200}`
+					body = `{"accessToken":"next-access","refreshToken":"next-renew","expireIn":7200}`
 				}
 			}
 		default:

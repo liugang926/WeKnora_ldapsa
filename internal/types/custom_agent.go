@@ -168,6 +168,8 @@ type CustomAgentConfig struct {
 	AgentType string `yaml:"agent_type" json:"agent_type,omitempty" extensions:"x-agent"`
 	// System prompt for the agent (unified prompt, uses web_search_status placeholder for dynamic behavior)
 	SystemPrompt string `yaml:"system_prompt" json:"system_prompt" extensions:"x-agent,x-agent-detail,x-agent-max-runes=8000"`
+	// EmbedVideoPlaybackGuidance enables final playback instructions on this agent’s embedded web channel.
+	EmbedVideoPlaybackGuidance bool `yaml:"embed_video_playback_guidance,omitempty" json:"embed_video_playback_guidance,omitempty"`
 	// SystemPromptID references a template ID in prompt_templates/ YAML files.
 	// If set and SystemPrompt is empty, the template content is resolved at request time for saved agents.
 	SystemPromptID string `yaml:"system_prompt_id" json:"system_prompt_id,omitempty"`

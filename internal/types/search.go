@@ -157,6 +157,9 @@ type MatchedImage struct {
 
 // SearchResult represents the search result
 type SearchResult struct {
+	// MatchedVideos binds gallery entries to this result's KnowledgeID. Playback
+	// is resolved with the viewer's current authorization at the time of use.
+	MatchedVideos []MatchedVideo `json:"matched_videos,omitempty" gorm:"-"`
 	// Bound by the trusted content reader, never by citation/model metadata.
 	SourceLineage *SourceLineage `json:"-" gorm:"-"`
 	// CitationSources retains independently citeable bodies after context expansion.
@@ -384,3 +387,9 @@ const (
 	// still reaches a model that can see it.
 	MetadataImageVectorMatch = "image_vector_match"
 )
+
+// MatchedVideo contains a published gallery key, never a signed media URL.
+type MatchedVideo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}

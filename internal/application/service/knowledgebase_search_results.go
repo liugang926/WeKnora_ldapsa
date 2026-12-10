@@ -8,6 +8,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 
 	"github.com/Tencent/WeKnora/internal/application/readlease"
+	"github.com/Tencent/WeKnora/internal/datasource/connector/dingtalk"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -515,7 +516,9 @@ func (s *knowledgeBaseService) buildSearchResult(chunk *types.Chunk,
 	matchType types.MatchType,
 	matchedContent string,
 ) *types.SearchResult {
+	metadata := knowledge.GetMetadata()
 	return &types.SearchResult{
+		MatchedVideos:           dingtalk.MatchedGalleryVideos(knowledge.Channel, metadata, chunk.Content),
 		ID:                      chunk.ID,
 		Content:                 chunk.Content,
 		ContentRevision:         chunk.ContentRevision,
@@ -527,7 +530,7 @@ func (s *knowledgeBaseService) buildSearchResult(chunk *types.Chunk,
 		Seq:                     chunk.ChunkIndex,
 		Score:                   score,
 		MatchType:               matchType,
-		Metadata:                knowledge.GetMetadata(),
+		Metadata:                metadata,
 		ChunkType:               string(chunk.ChunkType),
 		ParentChunkID:           chunk.ParentChunkID,
 		ImageInfo:               chunk.ImageInfo,

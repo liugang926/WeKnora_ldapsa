@@ -365,7 +365,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { notifyLoginSuccess } from '@/utils/loginNotify'
-import { rememberNextcloudAskReturn, safeNextcloudAskPath } from '@/utils/nextcloudAskLink'
+import { rememberNextcloudAskReturn, safeLoginReturnPath } from '@/utils/nextcloudAskLink'
 import { canRegister } from './registrationPolicy'
 import { newPasswordRules } from '@/utils/passwordPolicy'
 import { Swiper, SwiperSlide } from 'swiper/vue'
@@ -655,7 +655,7 @@ const persistLoginResponse = async (response: any, skipRedirect = false) => {
   await authStore.refreshFromAuthMe()
   await nextTick()
   if (skipRedirect) return
-  const nextcloudTarget = safeNextcloudAskPath(route.query.next)
+  const nextcloudTarget = safeLoginReturnPath(route.query.next)
   router.replace(authStore.hasValidTenant
     ? (nextcloudTarget || '/platform/knowledge-bases') : '/onboarding/workspace')
 }
@@ -948,7 +948,7 @@ onMounted(async () => {
   }
 
   if (authStore.isLoggedIn) {
-    router.replace(safeNextcloudAskPath(route.query.next) || '/platform/knowledge-bases')
+    router.replace(safeLoginReturnPath(route.query.next) || '/platform/knowledge-bases')
     return
   }
 

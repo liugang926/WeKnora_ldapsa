@@ -9,7 +9,7 @@ import type { DeploymentCapabilityKey } from '@/config/deploymentCapabilities'
 import { MessagePlugin } from 'tdesign-vue-next'
 import i18n from '@/i18n'
 import { normalizeSettingsSection } from '@/config/settingsRoute'
-import { safeNextcloudAskPath } from '@/utils/nextcloudAskLink'
+import { safeLoginReturnPath, safeNextcloudAskPath } from '@/utils/nextcloudAskLink'
 import { hasPendingDingTalkCallback } from '@/utils/dingtalk'
 import { isToolboxSection, toolboxLocation } from '@/config/toolbox'
 
@@ -53,6 +53,13 @@ const router = createRouter({
     {
       path: "/",
       redirect: "/platform/knowledge-bases",
+    },
+    {
+      path: '/knowledge-video/:doc/:video',
+      name: 'chatKnowledgeVideo',
+      component: () => import('../views/chat/components/ChatVideoPlayer.vue'),
+      props: route => ({ doc: route.params.doc, video: route.params.video, muted: true }),
+      meta: { requiresAuth: true, requiresInit: true },
     },
     {
       path: '/source-knowledge',
@@ -367,7 +374,7 @@ router.beforeEach(async (to, from, next) => {
   if (to.meta.requiresAuth === false || to.meta.requiresInit === false) {
     // 如果已登录用户访问登录页面，重定向到知识库列表页面
     if (to.path === '/login' && authStore.isLoggedIn && !to.query.token) {
-      const returnTo = safeNextcloudAskPath(to.query.next)
+      const returnTo = safeLoginReturnPath(to.query.next)
       next(authStore.hasValidTenant
         ? (returnTo || '/platform/knowledge-bases') : '/onboarding/workspace')
       return
@@ -404,8 +411,8 @@ router.beforeEach(async (to, from, next) => {
           // Auto-setup may be unavailable outside the native Lite shell.
         }
       }
-      const nextcloudTarget = to.name === 'nextcloudAsk' ? safeNextcloudAskPath(to.fullPath) : null
-      next(nextcloudTarget ? { path: '/login', query: { next: nextcloudTarget } } : '/login')
+      const returnTo = safeLoginReturnPath(to.fullPath)
+      next(returnTo ? { path: '/login', query: { next: returnTo } } : '/login')
       return
     }
   }

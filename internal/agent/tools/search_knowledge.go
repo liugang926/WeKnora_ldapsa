@@ -379,7 +379,13 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 	if omitted > 0 {
 		result.Data["omitted_for_budget"] = omitted
 	}
-	t.attachContextImages(ctx, result, final[:len(final)-omitted])
+	shown := final[:len(final)-omitted]
+	t.attachContextImages(ctx, result, shown)
+	for _, hit := range shown {
+		if len(hit.MatchedVideos) > 0 {
+			result.VideoReferences = append(result.VideoReferences, &types.SearchResult{ID: hit.ID, KnowledgeID: hit.KnowledgeID, KnowledgeBaseID: hit.KnowledgeBaseID, KnowledgeTitle: hit.KnowledgeTitle, KnowledgeChannel: hit.KnowledgeChannel, MatchedVideos: hit.MatchedVideos})
+		}
+	}
 	if len(searchFailures) > 0 {
 		result.Data["partial_failures"] = searchFailures
 	}
@@ -1257,6 +1263,9 @@ func (t *SearchKnowledgeTool) formatOutput(
 			"source_query":        result.SourceQuery,
 			"query_type":          result.QueryType,
 			"knowledge_base_type": result.KnowledgeBaseType,
+		}
+		if len(result.MatchedVideos) > 0 {
+			row["matched_videos"] = result.MatchedVideos
 		}
 		if images := chunkImageList(result.ImageInfo); len(images) > 0 {
 			row["images"] = images

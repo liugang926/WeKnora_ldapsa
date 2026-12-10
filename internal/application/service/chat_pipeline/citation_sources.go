@@ -2,9 +2,11 @@ package chatpipeline
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/datasource/connector/dingtalk"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -170,6 +172,7 @@ func (p *PluginMerge) attachCitationSources(ctx context.Context, results []*type
 			source := *r
 			source.ID = c.ID
 			source.Content = c.Content
+			source.MatchedVideos = dingtalk.MatchedGalleryVideos(source.KnowledgeChannel, source.Metadata, c.Content)
 			source.ChunkIndex = c.ChunkIndex
 			source.ChunkType = string(c.ChunkType)
 			source.ParentChunkID = c.ParentChunkID
@@ -188,6 +191,14 @@ func (p *PluginMerge) attachCitationSources(ctx context.Context, results []*type
 				recordCitation(ctx, r, &source)
 			}
 			r.CitationSources = append(r.CitationSources, &source)
+		}
+		r.MatchedVideos = nil
+		for _, source := range r.CitationSources {
+			for _, v := range source.MatchedVideos {
+				if !slices.Contains(r.MatchedVideos, v) {
+					r.MatchedVideos = append(r.MatchedVideos, v)
+				}
+			}
 		}
 		recordCitationSourceEvidence(r)
 	}
