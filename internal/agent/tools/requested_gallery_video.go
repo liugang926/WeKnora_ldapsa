@@ -17,9 +17,44 @@ var plainVideoRequest = regexp.MustCompile("(?i)^(?:请)?(?:播放|play)\\s*([^�
 
 var explicitPlayCommand = regexp.MustCompile(`(?i)(?:^|请|请帮我|帮我|并|并在对话里|在对话窗口内|在对话里|please +)\s*(?:播放|play)\s*$`)
 
+// A pasted title often precedes the instruction and may retain only one
+// quotation mark. It still must equal a published attachment name exactly.
+var leadingVideoTitle = regexp.MustCompile(`(?i)^[《「“"]?([^《》「」“”，,。！？!?；;\r\n"]{1,255}\.(?:mp4|webm|mov|m4v|ogg|ogv|mkv))[》」”"]?[，,：:。\s]+(.+)$`)
+var playClause = regexp.MustCompile(`^(?:请|麻烦)?(?:给我|提供|发我|给出|发一下|发送)?(?:这(?:段|个|条))?(?:视频|附件)?(?:的)?(?:播放链接|在线播放链接|播放地址|观看链接)$|^(?:请|麻烦)?(?:直接|帮我)?(?:在(?:这个)?对话(?:窗口)?(?:中|里|内))?(?:播放|在线播放)(?:这(?:个|段|条)(?:视频|附件))?$`)
+var playClauses = regexp.MustCompile(`(?:[，,。！？!?；;]+|以及|然后|并且|并|和)`)
+
+func leadingVideoRequest(query string) (name string, playbackOnly bool) {
+	parts := leadingVideoTitle.FindStringSubmatch(strings.TrimSpace(query))
+	if len(parts) != 3 {
+		return "", false
+	}
+	found, other := false, false
+	for _, clause := range playClauses.Split(parts[2], -1) {
+		clause = strings.TrimSpace(clause)
+		if clause == "" {
+			continue
+		}
+		if playClause.MatchString(clause) {
+			found = true
+		} else {
+			other = true
+		}
+	}
+	if !found {
+		return "", false
+	}
+	return strings.TrimSpace(parts[1]), !other
+}
+
 func requestedGalleryVideoName(query string) string {
 	q := strings.TrimSpace(query)
-	if len(q) > 4096 || !(strings.Contains(q, "播放") || strings.Contains(strings.ToLower(q), "play")) {
+	if len(q) > 4096 {
+		return ""
+	}
+	if name, _ := leadingVideoRequest(q); name != "" {
+		return name
+	}
+	if !(strings.Contains(q, "播放") || strings.Contains(strings.ToLower(q), "play")) {
 		return ""
 	}
 	matches := quotedVideoName.FindAllStringSubmatch(q, 2)
@@ -40,6 +75,9 @@ var playbackOnlyPrefix = regexp.MustCompile(`(?i)^(?:请从\s*[\p{L}\d _-]{1,128
 // player. Any extra instructions keep the normal model and tool path.
 func PlaybackOnlyRequest(query, name string) bool {
 	q := strings.TrimRight(strings.TrimSpace(query), "。.!！ ")
+	if candidate, only := leadingVideoRequest(q); candidate == name && only {
+		return true
+	}
 	prefix := playbackOnlyPrefix.FindStringIndex(q)
 	if prefix == nil {
 		return false

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/Tencent/WeKnora/internal/event"
+	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
+	"strings"
 	"testing"
 )
 
@@ -36,4 +38,16 @@ func TestVideoReferencesRequireSuccessfulToolAndRoundTrip(t *testing.T) {
 	var back types.References
 	require.NoError(t, json.Unmarshal(stored, &back))
 	require.Equal(t, source, back[0])
+}
+
+func TestGalleryPlaybackGuidanceUsesPublishedReferences(t *testing.T) {
+	messages := []chat.Message{{Role: "system", Content: "policy"}, {Role: "user", Content: "question"}}
+	addGalleryPlaybackGuidance(messages, []*types.SearchResult{{KnowledgeID: "document"}})
+	require.Equal(t, "policy", messages[0].Content)
+	refs := []*types.SearchResult{{KnowledgeID: "document", MatchedVideos: []types.MatchedVideo{{ID: "id", Name: "untrusted title"}}}}
+	addGalleryPlaybackGuidance(messages, refs)
+	addGalleryPlaybackGuidance(messages, refs)
+	require.Equal(t, 1, strings.Count(messages[0].Content, galleryPlaybackGuidance))
+	require.NotContains(t, messages[0].Content, "untrusted title")
+	require.Equal(t, "question", messages[1].Content)
 }

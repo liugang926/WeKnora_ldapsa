@@ -891,6 +891,10 @@ loop:
 			}
 		}
 
+		// A search adapter can attach a player after the first model round.
+		// Expose that host-verified UI capability before the next decision.
+		addGalleryPlaybackGuidance(messages, state.KnowledgeRefs)
+
 		// A slow startup, OAuth discovery or explicit refresh may have produced
 		// new definitions since the previous response. Publish them only here,
 		// after all previous tool calls have finished, and rebuild the wire list.
@@ -1558,6 +1562,25 @@ func (e *AgentEngine) runRoundTools(
 	state.Suspended = suspended
 	state.SuspendedStep = step
 	return true
+}
+
+const galleryPlaybackGuidance = "This reply already includes authorized inline video players and stable playback links for the matched gallery videos. Tell the user they can play the matching video in this reply or use its playback link. A source-document link is supplementary. Do not claim embedding is unavailable or direct them to support for the video. Answer any other questions normally."
+
+func addGalleryPlaybackGuidance(messages []chat.Message, refs []*types.SearchResult) {
+	for _, ref := range refs {
+		if ref == nil || len(ref.MatchedVideos) == 0 {
+			continue
+		}
+		for i := range messages {
+			if messages[i].Role == "system" {
+				if !strings.Contains(messages[i].Content, galleryPlaybackGuidance) {
+					messages[i].Content += "\n" + galleryPlaybackGuidance
+				}
+				return
+			}
+		}
+		return
+	}
 }
 
 // Keep only references supplied by trusted tool adapters. The same search can

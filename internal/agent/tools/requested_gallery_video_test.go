@@ -63,3 +63,14 @@ func TestPlaybackOnlyRequestKeepsMixedQuestionsInAgent(t *testing.T) {
 	require.True(t, PlaybackOnlyRequest("请播放《"+name+"》。", name))
 	require.False(t, PlaybackOnlyRequest("请播放《"+name+"》，并介绍安装工具。", name))
 }
+
+func TestLeadingVideoPlayRequest(t *testing.T) {
+	name := "双臂安装视频教程(新款支架)-CH.mp4"
+	query := name + "》，给我这段视频的播放链接以及播放这个视频"
+	require.Equal(t, name, requestedGalleryVideoName(query))
+	require.True(t, PlaybackOnlyRequest(query, name))
+	mixed := "《" + name + "》，给我播放链接，并说明安装步骤。"
+	require.Equal(t, name, requestedGalleryVideoName(mixed))
+	require.False(t, PlaybackOnlyRequest(mixed, name))
+	require.Empty(t, requestedGalleryVideoName(name+"，不要播放这个视频"))
+}
