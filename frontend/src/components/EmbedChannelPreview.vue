@@ -13,7 +13,7 @@
           </div>
           <div class="device-frame__screen">
             <t-loading v-if="!iframeSrc || !iframeReady" size="small" :text="$t('embedPublish.previewLoading')" />
-            <iframe v-else :key="iframeSrc" :src="iframeSrc" class="preview-iframe" allow="clipboard-write" />
+            <iframe v-else :key="iframeSrc" :src="iframeSrc" class="preview-iframe" allow="clipboard-write; autoplay" />
           </div>
         </div>
       </template>
@@ -34,7 +34,7 @@
           <transition name="widget-panel">
             <div v-show="widgetOpen" class="widget-panel">
               <iframe v-if="iframeSrc && iframeReady" :key="`widget-${iframeSrc}`" :src="iframeSrc"
-                class="preview-iframe" :title="title || $t('embedPublish.preview')" allow="clipboard-write" />
+                class="preview-iframe" :title="title || $t('embedPublish.preview')" allow="clipboard-write; autoplay" />
             </div>
           </transition>
         </div>

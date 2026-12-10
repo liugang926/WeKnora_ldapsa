@@ -328,6 +328,18 @@ function embedSessionHeaders(token: string, sessionSig: string, visitorId?: stri
   return headers
 }
 
+export async function resolveEmbedReplyVideo(
+  channelId: string, token: string, sessionId: string, sessionSig: string, visitorId: string,
+  messageId: string, knowledgeId: string, videoId: string, signal: AbortSignal,
+): Promise<string> {
+  const path = [channelId, 'sessions', sessionId, 'messages', messageId,
+    'knowledge', knowledgeId, 'dingtalk-videos', videoId].map(encodeURIComponent).join('/')
+  const result = await get<{ data: { url: string } }>(`/api/v1/embed/${path}`, {
+    headers: embedSessionHeaders(token, sessionSig, visitorId), signal,
+  })
+  return result.data.url
+}
+
 export async function resolveEmbedMCPOAuth(
   channelId: string,
   token: string,
@@ -621,7 +633,7 @@ export function buildEmbedSnippet(channelId: string, token?: string) {
   // A bare iframe has no token-handoff host, so the snippet must carry the
   // publish token in the URL hash, otherwise the embed page cannot bootstrap.
   const url = escapeHtmlAttr(buildEmbedURL(channelId, token))
-  return `<iframe src="${url}" style="width:400px;height:600px;border:none;border-radius:12px" allow="clipboard-write"></iframe>`
+  return `<iframe src="${url}" style="width:400px;height:600px;border:none;border-radius:12px" allow="clipboard-write; autoplay"></iframe>`
 }
 
 export function buildWidgetSnippet(

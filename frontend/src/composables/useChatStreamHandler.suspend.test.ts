@@ -536,3 +536,19 @@ test('an agent POST can end with a failure before agent_query is delivered', () 
   assert.equal(loading.value, false)
   assert.equal(isReplying.value, false)
 })
+
+test('live video autoplay waits for turn completion, including when references arrive before any answer', () => {
+  for (const terminal of ['complete', 'stop', 'error']) {
+    const { handler, messagesList } = setup()
+    const emit = (response_type: string, fields = {}) =>
+      handler.processStreamChunk({ id: 'r1', assistant_message_id: 'a1', response_type, ...fields })
+    emit('agent_query')
+    emit('references', { data: { references: [{ knowledge_id: 'doc', matched_videos: [{ id: 'v', name: 'test.mp4' }] }] } })
+    const row = messagesList[0]
+    assert.ok(!row.liveReplyCompleted)
+    emit('answer', { content: 'Answer', done: true })
+    assert.ok(!row.liveReplyCompleted)
+    emit(terminal, terminal === 'error' ? { data: { error_code: 'generation_failed' } } : {})
+    assert.equal(Boolean(row.liveReplyCompleted), terminal === 'complete')
+  }
+})

@@ -23,7 +23,12 @@
                     :can-rewind="canRewind"
                     @fork="emit('fork', $event)"
                     @rewind="emit('rewind', $event)"
-                    @render-complete-change="emit('render-complete-change', $event)" />
+                    @render-complete-change="onAgentRenderComplete">
+                    <template #answer-media>
+                        <ChatVideoReplies v-if="session.run_state !== 'failed'" :key="session.id || session.request_id"
+                            :references="session.knowledge_references" :events="session.agentEventStream" :autoplay="videoAutoplayReady" />
+                    </template>
+                </AgentStreamDisplay>
             </div>
             <template v-else>
                 <!-- A plain answer has no timeline to put the memory row on, so
@@ -40,7 +45,12 @@
                     :can-rewind="canRewind"
                     @fork="emit('fork', $event)"
                     @rewind="emit('rewind', $event)"
-                    @render-complete-change="emit('render-complete-change', $event)" />
+                    @render-complete-change="onAgentRenderComplete">
+                    <template #answer-media>
+                        <ChatVideoReplies v-if="session.run_state !== 'failed'" :key="session.id || session.request_id"
+                            :references="session.knowledge_references" :events="session.agentEventStream" :autoplay="videoAutoplayReady" />
+                    </template>
+                </AgentStreamDisplay>
             </template>
             <deepThink :deepSession="session" v-if="session.showThink && !session.isAgentMode"></deepThink>
         </div>
@@ -49,8 +59,10 @@
             <!-- 直接渲染完整内容，避免切分导致的问题，样式与 thinking 一致 -->
             <!-- 只有当有实际内容时才显示包围框 -->
             <div class="content-wrapper" v-if="hasActualContent">
-                <div class="ai-markdown-template markdown-content" v-stable-html="renderedHTML">
+                <div class="ai-markdown-template markdown-content" data-chat-video-body v-stable-html="renderedHTML">
                 </div>
+                <ChatVideoReplies v-if="session.run_state !== 'failed'" :key="session.id || session.request_id"
+                    :references="session.knowledge_references" :events="session.agentEventStream" :autoplay="videoAutoplayReady" />
             </div>
             <!-- 复制和添加到知识库按钮 - 非 Agent 模式下显示 -->
             <div v-if="answerFullyRendered && (content || session.content)" class="answer-toolbar"
@@ -130,8 +142,6 @@
             <div v-if="isImgLoading" class="img_loading"><t-loading size="small"></t-loading><span>{{
                 $t('common.loading') }}</span></div>
         </div>
-        <ChatVideoReplies v-if="session.run_state !== 'failed'" :key="session.id || session.request_id"
-            :references="session.knowledge_references" :events="session.agentEventStream" :autoplay="session.liveVideoReferences" />
         <picturePreview :reviewImg="reviewImg" :reviewUrl="reviewUrl" @closePreImg="closePreImg"></picturePreview>
         <Teleport to="body">
             <ChatCitationFloat :float="citationFloat" :on-enter="cancelCitationClose"
@@ -438,6 +448,18 @@ const { displayed: typedAnswer } = useTypewriter(
 // Enable actions once the completion event and its final text are both visible.
 const answerFullyRendered = computed(() =>
     Boolean(props.session?.is_completed) && typedAnswer.value.length >= answerText.value.length
+);
+const agentAnswerRendered = ref(false);
+function onAgentRenderComplete(ready) {
+    agentAnswerRendered.value = ready;
+    emit('render-complete-change', ready);
+}
+const videoAutoplayReady = computed(() =>
+    Boolean(props.session?.liveReplyCompleted && !props.session.restoredFromHistory &&
+        !props.session.persistence_error && !props.session.steerForked && !props.session.run_state &&
+        answerText.value.trim() && (props.session.isAgentMode
+            ? agentAnswerRendered.value
+            : !props.session.hideContent && answerFullyRendered.value))
 );
 useProtectedImageRecovery(() => parentMd.value, () => protectedFileAccess.value,
     () => !props.session?.isAgentMode && !props.session?.persistence_error && answerFullyRendered.value);

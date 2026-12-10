@@ -4,18 +4,32 @@
       <RagPipelineProgress :session="session" embedded-mode />
       <AgentStreamDisplay v-if="session?.isAgentMode" :session="session" :session-id="sessionId" :user-query="userQuery"
         rag-mode :embedded-mode="embeddedMode" :embed-channel-id="embedChannelId" :embed-token="embedToken"
-        :embed-session-sig="embedSessionSig" :embed-visitor-id="embedVisitorId" />
+        :embed-session-sig="embedSessionSig" :embed-visitor-id="embedVisitorId"
+        @render-complete-change="agentAnswerRendered = $event">
+        <template #answer-media>
+          <ChatVideoReplies v-if="videoReady" :references="session.knowledge_references" :autoplay="autoPlayVideo"
+            :resolve-source="resolveVideo" />
+        </template>
+      </AgentStreamDisplay>
     </div>
     <template v-else>
       <DocInfo v-if="session?.knowledge_references?.length" :session="session" embedded-mode />
       <AgentStreamDisplay v-if="session?.isAgentMode" :session="session" :session-id="sessionId" :user-query="userQuery"
         :embedded-mode="embeddedMode" :embed-channel-id="embedChannelId" :embed-token="embedToken"
-        :embed-session-sig="embedSessionSig" :embed-visitor-id="embedVisitorId" />
+        :embed-session-sig="embedSessionSig" :embed-visitor-id="embedVisitorId"
+        @render-complete-change="agentAnswerRendered = $event">
+        <template #answer-media>
+          <ChatVideoReplies v-if="videoReady" :references="session.knowledge_references" :autoplay="autoPlayVideo"
+            :resolve-source="resolveVideo" />
+        </template>
+      </AgentStreamDisplay>
     </template>
     <DeepThink v-if="session?.showThink && !session?.isAgentMode" :deep-session="session" />
     <div v-if="!session?.hideContent && !session?.isAgentMode" ref="parentMd">
       <div v-if="hasActualContent" class="content-wrapper">
-        <div class="ai-markdown-template markdown-content" v-stable-html="renderedHTML" />
+        <div class="ai-markdown-template markdown-content" data-chat-video-body v-stable-html="renderedHTML" />
+        <ChatVideoReplies v-if="videoReady" :references="session.knowledge_references" :autoplay="autoPlayVideo"
+          :resolve-source="resolveVideo" />
       </div>
     </div>
     <Teleport to="body">
@@ -40,6 +54,8 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUpdated, ref, watch } from 'vue'
+import { resolveEmbedReplyVideo } from '@/api/embed'
+import ChatVideoReplies from '@/views/chat/components/ChatVideoReplies.vue'
 import 'katex/dist/katex.min.css'
 import {
   sanitizeMarkdownHTML,
@@ -84,6 +100,13 @@ const markdownRenderer = createChatMarkdownRenderer({
 })
 
 type EmbedSession = {
+  id?: string
+  assistant_message_id?: string
+  liveReplyCompleted?: boolean
+  restoredFromHistory?: boolean
+  persistence_error?: boolean
+  steerForked?: boolean
+  run_state?: string
   content?: string
   isRagMode?: boolean
   isAgentMode?: boolean
@@ -91,7 +114,7 @@ type EmbedSession = {
   hideContent?: boolean
   is_completed?: boolean
   agentEventStream?: Array<Record<string, unknown>>
-  knowledge_references?: Array<{ chunk_type?: string; knowledge_id?: string; knowledge_title?: string }>
+  knowledge_references?: Array<{ chunk_type?: string; knowledge_id?: string; knowledge_title?: string; matched_videos?: {id: string; name: string}[] }>
 }
 
 const props = withDefaults(
@@ -145,6 +168,20 @@ const { displayed: typedAnswer } = useTypewriter(
   () => answerText.value,
   () => Boolean(props.session?.is_completed),
 )
+
+const agentAnswerRendered = ref(false)
+const messageId = computed(() => props.session.assistant_message_id || props.session.id || '')
+const videoReady = computed(() => Boolean(
+  messageId.value && props.session.is_completed && !props.session.persistence_error &&
+  !props.session.steerForked && (!props.session.run_state || props.session.run_state === 'completed') &&
+  (props.session.isAgentMode ? agentAnswerRendered.value : typedAnswer.value === answerText.value),
+))
+const autoPlayVideo = computed(() => Boolean(props.session.liveReplyCompleted && !props.session.restoredFromHistory))
+
+function resolveVideo(doc: string, video: string, signal: AbortSignal) {
+  return resolveEmbedReplyVideo(props.embedChannelId, props.embedToken, props.sessionId, props.embedSessionSig,
+    props.embedVisitorId, messageId.value, doc, video, signal)
+}
 
 const renderedHTML = computed(() => {
   const text = typedAnswer.value

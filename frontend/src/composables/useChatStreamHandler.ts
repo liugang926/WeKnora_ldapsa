@@ -379,7 +379,6 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
       ensureAgentMessageShell(message, data.id as string | undefined)
     }
 
-    message.liveVideoReferences = !message.restoredFromHistory
     message.knowledge_references = refs.slice()
     if (created) onAgentChunkBound?.(message, true)
     emitMessageUpdated(message, data)
@@ -1375,9 +1374,6 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
             toolCallEvent.duration_ms = duration
             toolCallEvent.display_type = dataPayload.display_type
             toolCallEvent.tool_data = dataPayload
-            if (success && (toolName === 'knowledge_search' || toolName === 'search_knowledge')) {
-              message.liveVideoReferences = !message.restoredFromHistory
-            }
             log('[Tool Result] Updated event in stream')
           } else {
             console.warn('[Tool Result] No pending tool call found for', toolCallId || toolName)
@@ -1560,6 +1556,9 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
       case 'complete': {
         if (dataId) replaySegments.delete(dataId)
         log('[Agent] Complete event received')
+        if (!message.is_completed && !message.restoredFromHistory && !isAwaitingInput(message)) {
+          message.liveReplyCompleted = true
+        }
         applyFinalArtifactContent(message, (dataPayload as any)?.final_content)
         loading.value = false
         isReplying.value = false
@@ -1851,6 +1850,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
       if (Array.isArray(metadata?.artifacts)) existingMessage.artifacts = metadata.artifacts
       const usage = metadata?.usage || data.usage
       if (usage) existingMessage.usage = usage
+      existingMessage.liveReplyCompleted = !existingMessage.restoredFromHistory
       existingMessage.artifactsCollecting = false
       existingMessage.thinking = false
       existingMessage.is_completed = true
